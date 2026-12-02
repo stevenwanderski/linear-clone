@@ -31,8 +31,9 @@ The work is split into Linear cards (team "Happy Code", project "Linear", titled
 - Node 22 (`.nvmrc`), because the Better Auth CLI needs it. Netlify reads `.nvmrc` too.
 - Dev server runs on port 3001 (`npm run dev`), because another project always uses 3000.
 - Vitest tests never touch the live database. Tests that need one swap `@/db` for an in-memory PGlite built from the real migrations (see `src/lib/authorization.test.ts`).
-- Local dev (`.env.local`) uses the live database on purpose. Anything created while testing shows on the live site.
+- Local dev (`.env.local`) uses its own database: `linear_development` in Postgres.app (v17, port 5432). Nothing created locally shows on the live site.
+- Leaving Neon: production moves to a Postgres on the Coolify server and starts empty (no data copied from Neon).
 - Claude Code's `linear-lite` MCP server is added at local scope (`claude mcp add -s local`), so the API key stays out of the repo.
 - Open sign-up (no email allowlist): anyone with GitHub can sign in, and projects are scoped to their owner.
 - No OAuth / claude.ai connectors (card 20 canceled): MCP auth is API keys only.
-- Migrations are run by hand (`npm run db:migrate`), never by Netlify: migrate before pushing code that adds a column, push before migrating one that drops a column.
+- Migrations run automatically on deploy: `npm start` is `drizzle-kit migrate && next start`. Not Coolify's pre-deployment command, which runs in the old container. The old container keeps serving while the new one migrates, so dropping a column takes two deploys: first stop using it, then drop it. `drizzle-kit` must stay installed in the image (don't set `RAILPACK_PRUNE_DEPS`).

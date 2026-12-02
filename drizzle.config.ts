@@ -1,7 +1,9 @@
 import { defineConfig } from "drizzle-kit";
 
-// Migrations run from this machine, so read the local env file.
-process.loadEnvFile(".env.local");
+import { existsSync } from "node:fs";
+
+// Locally, read the env file. On the server, DATABASE_URL is already set and there is no file.
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 export default defineConfig({
   schema: "./src/db/schema.ts",
