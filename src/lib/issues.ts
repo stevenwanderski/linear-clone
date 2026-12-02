@@ -94,27 +94,35 @@ export async function deleteProject(userId: string, key: string) {
 export async function createIssue(userId: string, input: z.input<typeof createIssueInput>) {
   const { projectKey, ...data } = createIssueInput.parse(input);
 
-  // One statement: bump the project's counter and insert with the new number.
-  // The HTTP driver has no transactions, and two separate queries could hand out the same number.
-  const result = await db.execute<{ id: string }>(sql`
-    WITH n AS (
-      UPDATE ${projects} SET issue_counter = issue_counter + 1
-      WHERE key = ${projectKey} AND owner_id = ${userId}
-      RETURNING id, issue_counter
-    )
-    INSERT INTO ${issues} (project_id, number, title, description, status, creator_id, sort_order)
-    SELECT n.id, n.issue_counter, ${data.title}, ${data.description ?? ""},
-           ${data.status ?? "backlog"}::issue_status, ${userId}, n.issue_counter -- new issues go to the bottom of their column
-    FROM n
-    RETURNING id
-  `);
-  if (result.rows.length === 0) throw new Error(`Project ${projectKey} not found`);
+  // The UPDATE locks the project row until the transaction ends, so two issues created at once can't get the same number.
+  const id = await db.transaction(async (tx) => {
+    const [project] = await tx
+      .update(projects)
+      .set({ issueCounter: sql`${projects.issueCounter} + 1` })
+      .where(and(eq(projects.key, projectKey), eq(projects.ownerId, userId)))
+      .returning({ id: projects.id, number: projects.issueCounter });
+    if (!project) throw new Error(`Project ${projectKey} not found`);
+
+    const [issue] = await tx
+      .insert(issues)
+      .values({
+        projectId: project.id,
+        number: project.number,
+        title: data.title,
+        description: data.description ?? "",
+        status: data.status ?? "backlog",
+        creatorId: userId,
+        sortOrder: project.number, // new issues go to the bottom of their column
+      })
+      .returning({ id: issues.id });
+    return issue.id;
+  });
 
   const [issue] = await db
     .select(issueWithKey)
     .from(issues)
     .innerJoin(projects, eq(issues.projectId, projects.id))
-    .where(eq(issues.id, result.rows[0].id));
+    .where(eq(issues.id, id));
   return issue;
 }
 

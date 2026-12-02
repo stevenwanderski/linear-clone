@@ -1,5 +1,5 @@
-import { neon } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-http";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
 
-// HTTP driver: each query is one fetch, so no connection limits on serverless.
-export const db = drizzle(neon(process.env.DATABASE_URL!));
+// Standard Postgres driver: the app runs as one long-lived server, so it keeps a small connection pool.
+export const db = drizzle(postgres(process.env.DATABASE_URL!));
