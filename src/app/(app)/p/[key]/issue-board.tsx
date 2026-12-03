@@ -43,11 +43,13 @@ export function IssueBoard({
   onMove,
   projectKey,
   onCreate,
+  hidden,
 }: {
   rows: IssueRow[];
   onMove: (row: IssueRow, status: Status, sortOrder: number) => void;
   projectKey: string;
   onCreate: (issue: NewIssue) => Promise<void>;
+  hidden: Status[];
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(
@@ -94,7 +96,7 @@ export function IssueBoard({
       onDragCancel={() => setActiveId(null)}
     >
       <div className="flex items-start gap-3 overflow-x-auto p-3">
-        {statuses.map((status) => (
+        {statuses.filter((status) => !hidden.includes(status)).map((status) => (
           <Column key={status} status={status} rows={columnRows(status)} newIssue={<NewIssueDialog projectKey={projectKey} onCreate={onCreate} status={status} />} />
         ))}
       </div>

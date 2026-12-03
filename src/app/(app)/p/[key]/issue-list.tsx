@@ -1,22 +1,26 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
-import { Columns3Icon, ListTodoIcon, Rows3Icon } from "lucide-react";
+import { Columns3Icon, ListTodoIcon, Rows3Icon, SlidersHorizontalIcon } from "lucide-react";
 import { toast } from "sonner";
 import { createIssueAction, updateIssueAction } from "@/actions/issues";
 import type { listIssues } from "@/lib/issues";
 import { PageHeader } from "@/components/page-header";
 import { Placeholder } from "@/components/placeholder";
 import { ProjectBadge } from "@/components/project-badge";
+import { StatusIcon } from "@/components/issue-icons";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { statusLabels } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { IssueGroups, type IssueRow } from "../../issue-groups";
 import { EditProjectDialog } from "./edit-project-dialog";
 import { IssueBoard } from "./issue-board";
 import { NewIssueDialog } from "./new-issue-dialog";
 
-type Issue = Awaited<ReturnType<typeof listIssues>>[number];
+export type Issue = Awaited<ReturnType<typeof listIssues>>[number];
 export type NewIssue = { title: string; description: string; status: IssueRow["status"] };
+type Status = IssueRow["status"];
 type Change = ({ type: "add" } & NewIssue) | { type: "move"; id: string; status: IssueRow["status"]; sortOrder: number };
 const byPosition = (a: IssueRow, b: IssueRow) => a.sortOrder - b.sortOrder || a.number - b.number;
 
@@ -24,11 +28,14 @@ export function IssueList({
   project,
   issues,
   view,
+  hidden: initialHidden,
 }: {
   project: { key: string; name: string; color: string | null };
   issues: Issue[];
   view: "list" | "board";
+  hidden: Status[];
 }) {
+  const [hidden, setHidden] = useState(initialHidden);
   // New and moved issues show at once. When the save finishes, React swaps in the real list from the server.
   const [rows, show] = useOptimistic<IssueRow[], Change>(issues, (current, change) =>
     change.type === "add"
@@ -67,6 +74,7 @@ export function IssueList({
   return (
     <>
       <PageHeader title={<><ProjectBadge projectKey={project.key} color={project.color} />{project.name}<EditProjectDialog project={project} issueCount={issues.length} /></>}>
+        <DisplayMenu hidden={hidden} onChange={setHidden} />
         <ViewToggle projectKey={project.key} view={view} />
         <NewIssueDialog projectKey={project.key} onCreate={create} />
       </PageHeader>
@@ -85,11 +93,43 @@ export function IssueList({
           An issue is one piece of work: a bug, a feature, a task. Each gets a number, like {project.key}-1.
         </Placeholder>
       ) : view === "board" ? (
-        <IssueBoard rows={rows} onMove={move} projectKey={project.key} onCreate={create} />
+        <IssueBoard rows={rows} onMove={move} projectKey={project.key} onCreate={create} hidden={hidden} />
       ) : (
-        <IssueGroups rows={rows} />
+        <IssueGroups rows={rows.filter((row) => !hidden.includes(row.status))} />
       )}
     </>
+  );
+}
+
+function saveHidden(hidden: Status[]) {
+  document.cookie = `hidden-statuses=${hidden.join(",")}; path=/; max-age=31536000; samesite=lax`;
+}
+
+// Hidden statuses are saved in a cookie (all projects, both views), so they survive navigation and reloads.
+function DisplayMenu({ hidden, onChange }: { hidden: Status[]; onChange: (hidden: Status[]) => void }) {
+  function toggle(status: Status, show: boolean) {
+    const next = show ? hidden.filter((s) => s !== status) : [...hidden, status];
+    saveHidden(next);
+    onChange(next);
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <SlidersHorizontalIcon className="size-4" strokeWidth={2} aria-hidden="true" />
+        Display
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Show statuses</DropdownMenuLabel>
+          {(Object.keys(statusLabels) as Status[]).map((status) => (
+            <DropdownMenuCheckboxItem key={status} checked={!hidden.includes(status)} onCheckedChange={(show) => toggle(status, show)}>
+              <StatusIcon status={status} />
+              {statusLabels[status]}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
