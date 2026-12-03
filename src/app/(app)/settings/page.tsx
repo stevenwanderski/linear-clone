@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { auth, requireUser } from "@/lib/auth";
+import { siteUrl } from "@/lib/brand";
 import { ApiKeys } from "./api-keys";
 
 const formatDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format;
@@ -13,7 +14,7 @@ async function KeyList() {
   const keys = apiKeys
     .toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
     .map((k) => ({ id: k.id, name: k.name ?? "Untitled", start: k.start, created: formatDate(k.createdAt), expires: k.expiresAt ? formatDate(k.expiresAt) : null }));
-  return <ApiKeys keys={keys} />;
+  return <ApiKeys keys={keys} siteUrl={siteUrl} />;
 }
 
 export default function SettingsPage() {

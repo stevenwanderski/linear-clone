@@ -13,7 +13,8 @@ import { mcpCommand } from "@/lib/brand";
 
 type Key = { id: string; name: string; start: string | null; created: string; expires: string | null };
 
-export function ApiKeys({ keys }: { keys: Key[] }) {
+// siteUrl comes from the server: the env var it's read from isn't available in the browser.
+export function ApiKeys({ keys, siteUrl }: { keys: Key[]; siteUrl: string }) {
   // The full key of the one just created. It lives only in this state: reload the page and it's gone.
   const [newKey, setNewKey] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -40,7 +41,7 @@ export function ApiKeys({ keys }: { keys: Key[] }) {
         <Button type="submit" disabled={pending}>{pending ? "Creating…" : "Create key"}</Button>
       </form>
 
-      {newKey && <NewKey value={newKey} onDone={() => setNewKey(null)} />}
+      {newKey && <NewKey value={newKey} siteUrl={siteUrl} onDone={() => setNewKey(null)} />}
 
       {keys.length === 0 ? (
         <p className="rounded-lg border border-dashed p-6 text-center text-[13px] text-muted-foreground">
@@ -66,7 +67,7 @@ export function ApiKeys({ keys }: { keys: Key[] }) {
   );
 }
 
-function NewKey({ value, onDone }: { value: string; onDone: () => void }) {
+function NewKey({ value, siteUrl, onDone }: { value: string; siteUrl: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
@@ -88,7 +89,7 @@ function NewKey({ value, onDone }: { value: string; onDone: () => void }) {
       </div>
       {/* The same key, already filled into the setup command: the quickest way to connect. */}
       <p className="mt-2 font-medium">Then connect Claude Code by running this in your terminal:</p>
-      <CopyCommand command={mcpCommand(value)} />
+      <CopyCommand command={mcpCommand(value, siteUrl)} />
       <Button type="button" variant="link" size="sm" className="justify-self-start px-0 text-muted-foreground" onClick={onDone}>
         I&apos;ve saved it
       </Button>
