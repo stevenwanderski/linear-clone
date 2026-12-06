@@ -21,7 +21,7 @@ The work is split into Linear cards (team "Happy Code", project "Linear", titled
 
 ## Rules
 
-- `src/lib/issues.ts` is the only code that touches the database. Server actions and MCP tools both call it.
+- `src/lib/issues.ts` (projects, issues) and `src/lib/billing.ts` (clients, time, invoices) are the only code that touches the database. Server actions and MCP tools both call them.
 - Middleware only checks the session cookie. No DB calls there.
 - Keep it simple. No features beyond the current card.
 

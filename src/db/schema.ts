@@ -9,6 +9,7 @@ import {
   uuid,
   integer,
   doublePrecision,
+  date,
   unique,
 } from "drizzle-orm/pg-core";
 
@@ -189,4 +190,39 @@ export const issues = pgTable(
     unique("issues_project_number_unique").on(table.projectId, table.number),
     index("issues_project_status_idx").on(table.projectId, table.status),
   ],
+);
+
+// Billing: separate from projects/issues. Each client belongs to one user; its client projects come with it.
+export const clients = pgTable("clients", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const clientProjects = pgTable("client_projects", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  clientId: uuid("client_id")
+    .notNull()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  rateCents: integer("rate_cents").notNull(), // hourly rate in cents: 15000 = $150/h
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// One row per client project per day: the week grid's cells. Owned through client project -> client.
+export const timeEntries = pgTable(
+  "time_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientProjectId: uuid("client_project_id")
+      .notNull()
+      .references(() => clientProjects.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(), // "2026-11-30"
+    minutes: integer("minutes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [unique("time_entries_project_date_unique").on(table.clientProjectId, table.date)],
 );

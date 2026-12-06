@@ -57,6 +57,20 @@
       "when": 1794769210354,
       "tag": "0007_scope_projects_to_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796592977133,
+      "tag": "0008_dry_skin",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796597414047,
+      "tag": "0009_nervous_molecule_man",
+      "breakpoints": true
     }
   ]
 }

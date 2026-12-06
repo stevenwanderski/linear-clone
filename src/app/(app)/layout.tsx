@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { listProjects } from "@/lib/issues";
 import { AccountMenu } from "./account-menu";
 import { AutoRefresh } from "./auto-refresh";
+import { NavLink } from "./nav-link";
 import { SidebarProjects } from "./sidebar-projects";
 
 async function ProjectList() {
@@ -45,6 +46,9 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         >
           <ProjectList />
         </Suspense>
+        <h2 className="mt-4 mb-1 flex h-6 items-center px-2 text-xs font-medium text-muted-foreground">Billing</h2>
+        <NavLink href="/time">Time</NavLink>
+        <NavLink href="/clients">Clients</NavLink>
         <div className="mt-auto pt-3">
           <Suspense fallback={<Skeleton className="mx-2 h-8 w-32" />}>
             <Account />
