@@ -34,16 +34,17 @@ async function run(action: () => Promise<{ error?: string }>) {
 
 // Adds a client (no `client`) and opens its page, or edits/deletes one. Deleting goes back to the list.
 type ClientFields = { name: string; contactName: string; email: string; address: string };
+const dollars = (cents: number | null | undefined) => (cents == null ? undefined : (cents / 100).toFixed(2));
 
-export function ClientDialog({ client }: { client?: ClientFields & { id: string; projectCount: number } }) {
+export function ClientDialog({ client }: { client?: ClientFields & { id: string; rateCents: number | null; projectCount: number } }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pending, startTransition] = useTransition();
 
   function save(formData: FormData) {
-    const field = (name: keyof ClientFields) => String(formData.get(name));
-    const fields = { name: field("name"), contactName: field("contactName"), email: field("email"), address: field("address") };
+    const field = (name: keyof ClientFields | "rate") => String(formData.get(name));
+    const fields = { name: field("name"), contactName: field("contactName"), email: field("email"), address: field("address"), rate: field("rate") };
     startTransition(async () => {
       if (client) {
         if (await run(() => updateClientAction(client.id, fields))) setOpen(false);
@@ -126,6 +127,11 @@ export function ClientDialog({ client }: { client?: ClientFields & { id: string;
                 </div>
               </div>
               <div className="grid gap-2">
+                <Label htmlFor="client-rate">Hourly rate ($)</Label>
+                <Input id="client-rate" name="rate" type="number" min="0" step="0.01" inputMode="decimal" defaultValue={dollars(client?.rateCents)} placeholder="150.00" className="w-40" />
+                <p className="text-xs text-muted-foreground">Optional. New projects for this client start with this rate.</p>
+              </div>
+              <div className="grid gap-2">
                 <Label htmlFor="client-address">Address</Label>
                 <Textarea id="client-address" name="address" defaultValue={client?.address} maxLength={500} data-1p-ignore placeholder={"123 Main St\nSpringfield, IL 62701"} />
               </div>
@@ -145,8 +151,8 @@ export function ClientDialog({ client }: { client?: ClientFields & { id: string;
   );
 }
 
-// Adds a project to a client, or edits/deletes one when given `project`.
-export function ProjectDialog({ clientId, project }: { clientId: string; project?: ClientProject }) {
+// Adds a project to a client (its rate starts at the client's rate), or edits/deletes one when given `project`.
+export function ProjectDialog({ clientId, clientRateCents, project }: { clientId: string; clientRateCents?: number | null; project?: ClientProject }) {
   const [open, setOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -218,7 +224,7 @@ export function ProjectDialog({ clientId, project }: { clientId: string; project
                   min="0"
                   step="0.01"
                   inputMode="decimal"
-                  defaultValue={project ? (project.rateCents / 100).toFixed(2) : undefined}
+                  defaultValue={dollars(project ? project.rateCents : clientRateCents)}
                   placeholder="150.00"
                   required
                 />

@@ -9,6 +9,7 @@ export const clientInput = z.object({
   contactName: z.string().trim().min(1, "Contact name is required").max(100),
   email: z.email("Enter a valid email").max(254),
   address: z.string().trim().max(500).optional(),
+  rateCents: z.number({ error: "Rate must be a number" }).int().min(0, "Rate can't be negative").nullable().optional(),
 });
 
 export const billingSettingsInput = z.object({

@@ -29,7 +29,7 @@ async function ClientDetail({ params }: Pick<PageProps<"/clients/[id]">, "params
         }
       >
         <ClientDialog
-          client={{ id: client.id, name: client.name, contactName: client.contactName, email: client.email, address: client.address, projectCount: projects.length }}
+          client={{ id: client.id, name: client.name, contactName: client.contactName, email: client.email, address: client.address, rateCents: client.rateCents, projectCount: projects.length }}
         />
       </PageHeader>
 
@@ -51,6 +51,9 @@ async function ClientDetail({ params }: Pick<PageProps<"/clients/[id]">, "params
           ) : (
             <p className="text-[13px] text-muted-foreground">No address yet. Add one with Edit client; it&apos;s printed on invoices.</p>
           )}
+          <p className="text-[13px] text-muted-foreground">
+            {client.rateCents == null ? "No default hourly rate" : `${money(client.rateCents / 100)}/hour default rate for new projects`}
+          </p>
         </div>
 
         <div className="grid gap-3">
@@ -59,7 +62,7 @@ async function ClientDetail({ params }: Pick<PageProps<"/clients/[id]">, "params
               <h2 className="text-base font-semibold">Projects</h2>
               <p className="text-[13px] text-muted-foreground">You log time against these on the Time page.</p>
             </div>
-            <ProjectDialog clientId={client.id} />
+            <ProjectDialog clientId={client.id} clientRateCents={client.rateCents} />
           </div>
 
           {projects.length === 0 ? (

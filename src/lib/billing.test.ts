@@ -146,6 +146,14 @@ test("a client keeps its address", async () => {
   await billing.deleteClient(alice, c.id);
 });
 
+test("a client's hourly rate is optional", async () => {
+  const c = await billing.createClient(alice, { name: "Rated", ...contact, rateCents: 12500 });
+  expect(c.rateCents).toBe(12500);
+  expect(await billing.updateClient(alice, c.id, { name: "Rated", ...contact, rateCents: null })).toMatchObject({ rateCents: null });
+  await expect(billing.createClient(alice, { name: "X", ...contact, rateCents: -1 })).rejects.toThrow();
+  expect((await billing.createClient(alice, { name: "Unrated", ...contact })).rateCents).toBeNull();
+});
+
 test("a client needs a contact name and a valid email", async () => {
   await expect(billing.createClient(alice, { name: "X", contactName: "", email: "pat@example.com" })).rejects.toThrow();
   await expect(billing.createClient(alice, { name: "X", contactName: "Pat", email: "not an email" })).rejects.toThrow();

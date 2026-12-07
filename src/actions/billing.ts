@@ -33,20 +33,24 @@ import {
 
 type Result = Promise<{ error?: string }>;
 
-// "150" or "150.50" dollars -> cents. Blank or not a number becomes NaN, which the schema rejects.
+// "150" or "150.50" dollars to cents. Blank or not a number becomes NaN, which the schema rejects.
 const toCents = (rate: string) => (rate.trim() === "" ? NaN : Math.round(Number(rate) * 100));
 
-export async function createClientAction(fields: { name: string; contactName: string; email: string; address: string }): Promise<{ id?: string; error?: string }> {
+type ClientFields = { name: string; contactName: string; email: string; address: string; rate: string };
+// The client's rate is optional: blank means none.
+const clientFields = ({ rate, ...rest }: ClientFields) => ({ ...rest, rateCents: rate.trim() === "" ? null : toCents(rate) });
+
+export async function createClientAction(fields: ClientFields): Promise<{ id?: string; error?: string }> {
   const user = await requireUser();
-  const input = clientInput.safeParse(fields);
+  const input = clientInput.safeParse(clientFields(fields));
   if (!input.success) return { error: input.error.issues[0].message };
   const client = await createClient(user.id, input.data);
   return { id: client.id }; // the dialog navigates to the new client's page, which loads fresh
 }
 
-export async function updateClientAction(id: string, fields: { name: string; contactName: string; email: string; address: string }): Result {
+export async function updateClientAction(id: string, fields: ClientFields): Result {
   const user = await requireUser();
-  const input = clientInput.safeParse(fields);
+  const input = clientInput.safeParse(clientFields(fields));
   if (!input.success) return { error: input.error.issues[0].message };
   if (!(await updateClient(user.id, id, input.data))) return { error: "Client not found" };
   refresh();

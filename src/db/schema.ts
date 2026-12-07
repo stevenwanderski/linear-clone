@@ -203,6 +203,7 @@ export const clients = pgTable("clients", {
   contactName: text("contact_name").default("").notNull(), // the person invoices go to
   email: text("email").default("").notNull(),
   address: text("address").default("").notNull(), // printed on invoices; free text, newlines kept
+  rateCents: integer("rate_cents"), // default hourly rate for new projects; null = none
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
