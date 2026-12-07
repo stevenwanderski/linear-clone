@@ -11,7 +11,7 @@ vi.mock("@/db", async () => {
 });
 
 const { db } = await import("@/db");
-const { invoices, user } = await import("@/db/schema");
+const { user } = await import("@/db/schema");
 const billing = await import("./billing");
 
 // Contact details every client needs; the tests below are about other fields.
@@ -239,10 +239,25 @@ describe("invoices", () => {
     expect(await billing.deleteClient(alice, client.id)).toBe("has-invoices");
   });
 
-  test("deleting an invoice frees its time", async () => {
-    await db.delete(invoices); // 3c adds deleteInvoice; this checks the database rule it relies on
+  test("listing, status and deleting are limited to your own invoices", async () => {
+    const [invoice] = await billing.listInvoices(alice);
+    expect(invoice).toMatchObject({ number: 200, clientName: "Billed Co", status: "draft", totalCents: 42500 });
+    expect(await billing.listInvoices(bob)).toEqual([]);
+
+    expect(await billing.setInvoiceStatus(bob, invoice.id, "paid")).toBe(false);
+    expect(await billing.deleteInvoice(bob, invoice.id)).toBe(false);
+    expect(await billing.setInvoiceStatus(alice, invoice.id, "sent")).toBe(true);
+    expect((await billing.getInvoice(alice, invoice.id))!.status).toBe("sent");
+    await expect(billing.setInvoiceStatus(alice, invoice.id, "lost" as "paid")).rejects.toThrow();
+  });
+
+  test("deleting an invoice frees its time to be edited and invoiced again", async () => {
+    const [invoice] = await billing.listInvoices(alice);
+    expect(await billing.deleteInvoice(alice, invoice.id)).toBe(true);
+    expect(await billing.getInvoice(alice, invoice.id)).toBeNull();
     expect((await billing.listWeekEntries(alice, "2026-11-01")).find((e) => e.date === "2026-11-02")).toMatchObject({ invoiced: false });
     expect(await billing.previewInvoice(alice, client.id, "2026-11-01", "2026-11-30")).toHaveLength(2);
+    expect(await billing.deleteClient(alice, client.id)).toBe("deleted"); // no invoices left, so it can go
   });
 
   test("the period can't end before it starts", async () => {

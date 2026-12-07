@@ -11,6 +11,9 @@ import {
   clientProjectInput,
   createClient,
   createInvoice,
+  deleteInvoice,
+  invoiceStatusInput,
+  setInvoiceStatus,
   newInvoiceInput,
   previewInvoice,
   createClientProject,
@@ -133,4 +136,20 @@ export async function createInvoiceAction(fields: {
   if (result.error === "number-taken")
     return { error: `Invoice ${formatInvoiceNumber(result.number!)} already exists. Change the next invoice number in Settings.` };
   return { error: "Client not found" };
+}
+
+export async function setInvoiceStatusAction(id: string, status: string): Result {
+  const user = await requireUser();
+  const input = invoiceStatusInput.safeParse(status);
+  if (!input.success) return { error: "Unknown status" };
+  if (!(await setInvoiceStatus(user.id, id, input.data))) return { error: "Invoice not found" };
+  refresh();
+  return {};
+}
+
+// Deletes the invoice, freeing its time, then goes to the list: the invoice's page no longer exists.
+export async function deleteInvoiceAction(id: string): Result {
+  const user = await requireUser();
+  if (!(await deleteInvoice(user.id, id))) return { error: "Invoice not found" };
+  redirect("/invoices");
 }

@@ -1,10 +1,13 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth";
 import { getInvoice } from "@/lib/billing";
 import { formatDuration, formatInvoiceNumber } from "@/lib/time";
+import { StatusSelect } from "../invoice-status";
+import { DeleteInvoiceDialog, PrintButton } from "./invoice-actions";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format;
 const longDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format;
@@ -18,9 +21,25 @@ async function Invoice({ params }: Pick<PageProps<"/invoices/[id]">, "params">) 
 
   return (
     <>
-      <PageHeader title={`Invoice ${number}`} />
-      <section className="mx-auto max-w-3xl px-6 py-8">
-        <article className="grid gap-8 rounded-lg border p-8 text-[13px]">
+      <div className="print:hidden">
+        <PageHeader
+          title={
+            <>
+              <Link href="/invoices" className="text-muted-foreground hover:text-foreground">
+                Invoices
+              </Link>
+              <span className="text-muted-foreground">/</span>
+              <span>{number}</span>
+            </>
+          }
+        >
+          <StatusSelect invoiceId={invoice.id} status={invoice.status} />
+          <PrintButton />
+          <DeleteInvoiceDialog id={invoice.id} number={number} />
+        </PageHeader>
+      </div>
+      <section className="mx-auto max-w-3xl px-6 py-8 print:max-w-none print:p-0">
+        <article className="grid gap-8 rounded-lg border p-8 text-[13px] print:rounded-none print:border-0 print:p-0">
           <div className="flex justify-between gap-8">
             <div>
               <p className="text-base font-semibold">{invoice.businessName || "Your business"}</p>

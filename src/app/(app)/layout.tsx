@@ -24,9 +24,9 @@ async function Account() {
 // The sidebar sits on a darker background and each page is a rounded panel beside it.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="flex h-screen bg-sidebar">
+    <div className="flex h-screen bg-sidebar print:block print:h-auto print:bg-background">
       <AutoRefresh />
-      <aside className="flex w-60 shrink-0 flex-col overflow-y-auto p-3 text-sidebar-foreground">
+      <aside className="flex w-60 shrink-0 flex-col overflow-y-auto p-3 text-sidebar-foreground print:hidden">
         <div className="mb-3 flex items-center justify-between pl-1">
           <Link href="/" className="flex items-center gap-2 text-[13px] font-semibold">
             <Logo className="size-5" />
@@ -48,6 +48,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         </Suspense>
         <h2 className="mt-4 mb-1 flex h-6 items-center px-2 text-xs font-medium text-muted-foreground">Billing</h2>
         <NavLink href="/time">Time</NavLink>
+        <NavLink href="/invoices">Invoices</NavLink>
         <NavLink href="/clients">Clients</NavLink>
         <div className="mt-auto pt-3">
           <Suspense fallback={<Skeleton className="mx-2 h-8 w-32" />}>
@@ -55,7 +56,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           </Suspense>
         </div>
       </aside>
-      <div className="my-2 mr-2 min-w-0 flex-1 overflow-y-auto rounded-xl border bg-background shadow-sm">{children}</div>
+      <div className="my-2 mr-2 min-w-0 flex-1 overflow-y-auto rounded-xl border bg-background shadow-sm print:m-0 print:overflow-visible print:rounded-none print:border-0 print:shadow-none">{children}</div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { and, asc, between, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { billingSettings, clientProjects, clients, invoiceLines, invoices, timeEntries } from "@/db/schema";
+import { billingSettings, clientProjects, clients, invoiceLines, invoices, invoiceStatus, timeEntries } from "@/db/schema";
 import { addDays, isDay } from "./time";
 
 export const clientInput = z.object({
@@ -304,4 +304,45 @@ export async function getInvoice(userId: string, id: string) {
   if (!invoice) return null;
   const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, id)).orderBy(asc(invoiceLines.description));
   return { ...invoice, lines };
+}
+
+// Newest number first.
+export async function listInvoices(userId: string) {
+  return db
+    .select({
+      id: invoices.id,
+      number: invoices.number,
+      clientName: invoices.clientName,
+      issueDate: invoices.issueDate,
+      dueDate: invoices.dueDate,
+      status: invoices.status,
+      totalCents: invoices.totalCents,
+    })
+    .from(invoices)
+    .where(eq(invoices.ownerId, userId))
+    .orderBy(desc(invoices.number));
+}
+
+export const invoiceStatusInput = z.enum(invoiceStatus.enumValues);
+
+// Draft, sent or paid: you set it by hand. Returns false if this user has no such invoice.
+export async function setInvoiceStatus(userId: string, id: string, status: z.input<typeof invoiceStatusInput>) {
+  if (!isId(id)) return false;
+  const updated = await db
+    .update(invoices)
+    .set({ status: invoiceStatusInput.parse(status) })
+    .where(and(eq(invoices.ownerId, userId), eq(invoices.id, id)))
+    .returning({ id: invoices.id });
+  return updated.length > 0;
+}
+
+// Deletes the invoice and its lines. Its time goes back to unbilled (time_entries.invoice_id is ON DELETE SET NULL),
+// so it can be edited and invoiced again. The invoice number isn't reused. Returns false if not found.
+export async function deleteInvoice(userId: string, id: string) {
+  if (!isId(id)) return false;
+  const deleted = await db
+    .delete(invoices)
+    .where(and(eq(invoices.ownerId, userId), eq(invoices.id, id)))
+    .returning({ id: invoices.id });
+  return deleted.length > 0;
 }

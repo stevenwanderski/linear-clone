@@ -152,3 +152,15 @@
     }
   }
 }
+
+/* Paper is white: print in the light theme's colors even when the app is in dark mode. */
+@media print {
+  .dark {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --muted: oklch(0.967 0.004 250);
+    --muted-foreground: oklch(0.54 0.015 250);
+    --border: oklch(0.918 0.005 250);
+    color-scheme: light;
+  }
+}
