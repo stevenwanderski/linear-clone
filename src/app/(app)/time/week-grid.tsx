@@ -88,7 +88,8 @@ export function WeekGrid({ weekStart, projects, entries }: { weekStart: string; 
       </div>
 
       <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full text-[13px]">
+        {/* Fixed layout: columns keep their widths whatever you type, so the grid never shifts. */}
+        <table className="w-full min-w-[760px] table-fixed text-[13px]">
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
               <th className="px-4 py-2 text-left font-medium">Project</th>
@@ -98,7 +99,7 @@ export function WeekGrid({ weekStart, projects, entries }: { weekStart: string; 
                   <div className="font-normal">{utc(day).getUTCDate()}</div>
                 </th>
               ))}
-              <th className="w-16 px-4 py-2 text-right font-medium">Total</th>
+              <th className="w-24 px-4 py-2 text-right font-medium">Total</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -167,11 +168,11 @@ export function WeekGrid({ weekStart, projects, entries }: { weekStart: string; 
                 )}
               </td>
               {days.map((day) => (
-                <td key={day} className="px-1 py-2 text-center">
+                <td key={day} className="px-1 py-2 text-center tabular-nums">
                   {total(rows.map((p) => cellKey(p.id, day)))}
                 </td>
               ))}
-              <td className="px-4 py-2 text-right">{total(rows.flatMap((p) => days.map((d) => cellKey(p.id, d))))}</td>
+              <td className="px-4 py-2 text-right tabular-nums">{total(rows.flatMap((p) => days.map((d) => cellKey(p.id, d))))}</td>
             </tr>
           </tfoot>
         </table>

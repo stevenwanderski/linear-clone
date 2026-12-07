@@ -19,6 +19,11 @@ const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD
 // The browser's own date ("en-CA" formats as YYYY-MM-DD). The server has no idea what day it is for you.
 const localToday = () => new Date().toLocaleDateString("en-CA");
 const noSubscribe = () => () => {};
+// First and last day of the month a YYYY-MM-DD date falls in. Day 28 + 4 always lands in the next month.
+const monthOf = (day: string) => {
+  const start = `${day.slice(0, 7)}-01`;
+  return { start, end: addDays(`${addDays(`${day.slice(0, 7)}-28`, 4).slice(0, 7)}-01`, -1) };
+};
 
 // Waits for the browser's date: the server renders a placeholder, so the defaults never disagree with it.
 export function NewInvoiceForm(props: Props) {
@@ -28,11 +33,16 @@ export function NewInvoiceForm(props: Props) {
 
 function Form({ clients, nextNumber, defaultNotes, today }: Props & { today: string }) {
   const router = useRouter();
-  // Defaults to last month, the usual thing to bill for.
-  const lastMonthEnd = addDays(`${today.slice(0, 7)}-01`, -1);
+  const thisMonth = monthOf(today);
+  const lastMonth = monthOf(addDays(thisMonth.start, -1));
+  const presets = [
+    { label: "This month", ...thisMonth },
+    { label: "Last month", ...lastMonth },
+  ];
   const [clientId, setClientId] = useState<string | null>(null);
-  const [periodStart, setPeriodStart] = useState(`${lastMonthEnd.slice(0, 7)}-01`);
-  const [periodEnd, setPeriodEnd] = useState(lastMonthEnd);
+  // Defaults to last month, the usual thing to bill for.
+  const [periodStart, setPeriodStart] = useState(lastMonth.start);
+  const [periodEnd, setPeriodEnd] = useState(lastMonth.end);
   const [issueDate, setIssueDate] = useState(today);
   const [notes, setNotes] = useState(defaultNotes);
   const [lines, setLines] = useState<Line[] | null>(null); // null = not loaded yet
@@ -75,7 +85,7 @@ function Form({ clients, nextNumber, defaultNotes, today }: Props & { today: str
             <SelectTrigger aria-label="Client" className="w-full">
               <SelectValue placeholder="Pick a client" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent alignItemWithTrigger={false}>
               {clients.map((c) => (
                 <SelectItem key={c.value} value={c.value}>
                   {c.label}
@@ -83,6 +93,23 @@ function Form({ clients, nextNumber, defaultNotes, today }: Props & { today: str
               ))}
             </SelectContent>
           </Select>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">Time period</span>
+          {presets.map((p) => (
+            <Button
+              key={p.label}
+              type="button"
+              size="xs"
+              variant={periodStart === p.start && periodEnd === p.end ? "secondary" : "ghost"}
+              onClick={() => {
+                setPeriodStart(p.start);
+                setPeriodEnd(p.end);
+              }}
+            >
+              {p.label}
+            </Button>
+          ))}
         </div>
         <div className="grid grid-cols-3 gap-4">
           <div className="grid gap-2">
