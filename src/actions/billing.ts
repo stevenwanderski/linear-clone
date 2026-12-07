@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { formatInvoiceNumber } from "@/lib/time";
 import { siteUrl } from "@/lib/brand";
 import { sendEmail } from "@/lib/email";
+import { invoiceEmailHtml, invoiceEmailText } from "@/lib/invoice-email";
 import { z } from "zod";
 import {
   billingSettingsInput,
@@ -173,10 +174,16 @@ export async function sendInvoiceAction(id: string, fields: { subject: string; m
   if (!invoice) return { error: "Invoice not found" };
   if (!invoice.clientEmail) return { error: "This invoice has no client email. Add one to the client, then create the invoice again." };
 
-  // The link always goes last, so editing the message can't drop it.
-  const text = `${input.data.message}\n\nView invoice ${formatInvoiceNumber(invoice.number)}: ${siteUrl}/i/${invoice.publicToken}`;
   const fromName = invoice.businessName || user.name;
-  const { error, caughtBy } = await sendEmail({ fromName, to: invoice.clientEmail, replyTo: user.email, subject: input.data.subject, text });
+  const email = { fromName, message: input.data.message, number: invoice.number, totalCents: invoice.totalCents, dueDate: invoice.dueDate, url: `${siteUrl}/i/${invoice.publicToken}` };
+  const { error, caughtBy } = await sendEmail({
+    fromName,
+    to: invoice.clientEmail,
+    replyTo: user.email,
+    subject: input.data.subject,
+    text: invoiceEmailText(email),
+    html: invoiceEmailHtml(email),
+  });
   if (error) return { error };
 
   await markInvoiceSent(user.id, invoice.id);

@@ -1,8 +1,11 @@
 import nodemailer from "nodemailer";
 
-type Email = { fromName: string; to: string; replyTo: string; subject: string; text: string };
+type Email = { fromName: string; to: string; replyTo: string; subject: string; text: string; html: string };
 
-// Sends one plain-text email over SMTP. Needs SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS; EMAIL_FROM is optional.
+// The address emails come from (the sender name changes per email).
+export const fromAddress = process.env.EMAIL_FROM || "invoices@example.com";
+
+// Sends one email (HTML, with a plain-text version) over SMTP. Needs SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS; EMAIL_FROM is optional.
 // For now that's a Mailtrap sandbox inbox (sandbox.smtp.mailtrap.io), which catches every email so nothing reaches
 // the client. Switching to a real provider is only a change of these env vars.
 // Without SMTP_HOST, local dev prints the email to the terminal instead.
@@ -22,11 +25,12 @@ export async function sendEmail(email: Email): Promise<{ error?: string; caughtB
   });
   try {
     await transport.sendMail({
-      from: { name: email.fromName, address: process.env.EMAIL_FROM || "invoices@example.com" },
+      from: { name: email.fromName, address: fromAddress },
       to: email.to,
       replyTo: email.replyTo,
       subject: email.subject,
       text: email.text,
+      html: email.html,
     });
   } catch (err) {
     console.error("SMTP refused the email:", err);

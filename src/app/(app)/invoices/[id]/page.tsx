@@ -10,11 +10,8 @@ import { InvoiceDocument } from "@/components/invoice-document";
 import { StatusSelect } from "../invoice-status";
 import { PrintButton } from "@/components/print-button";
 import { siteUrl } from "@/lib/brand";
+import { fromAddress } from "@/lib/email";
 import { DeleteInvoiceDialog, SendInvoiceDialog } from "./invoice-actions";
-
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format;
-const longDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format;
-const day = (d: string) => longDate(new Date(`${d}T00:00:00Z`));
 
 async function Invoice({ params }: Pick<PageProps<"/invoices/[id]">, "params">) {
   const user = await requireUser();
@@ -41,10 +38,12 @@ async function Invoice({ params }: Pick<PageProps<"/invoices/[id]">, "params">) 
           <PrintButton />
           <SendInvoiceDialog
             id={invoice.id}
+            from={{ name: from, email: fromAddress }}
             to={{ name: invoice.clientContactName, email: invoice.clientEmail }}
+            replyTo={user.email}
             defaultSubject={`Invoice ${number} from ${from}`}
-            defaultMessage={`Hi ${invoice.clientContactName.split(" ")[0] || "there"},\n\nHere's invoice ${number} for ${money(invoice.totalCents / 100)}, due ${day(invoice.dueDate)}.\n\nThanks,\n${from}`}
-            publicUrl={`${siteUrl}/i/${invoice.publicToken}`}
+            defaultMessage={`Hi ${invoice.clientContactName.split(" ")[0] || "there"},\n\nHere's invoice ${number}. You can view, print or save it with the button below.\n\nThanks,\n${from}`}
+            email={{ fromName: from, number: invoice.number, totalCents: invoice.totalCents, dueDate: invoice.dueDate, url: `${siteUrl}/i/${invoice.publicToken}` }}
           />
           <DeleteInvoiceDialog id={invoice.id} number={number} />
         </PageHeader>

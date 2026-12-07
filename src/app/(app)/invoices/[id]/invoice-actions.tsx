@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { ExternalLinkIcon, SendIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { SendIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 import { deleteInvoiceAction, sendInvoiceAction } from "@/actions/billing";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { invoiceEmailHtml, type InvoiceEmailInput } from "@/lib/invoice-email";
 
 export function DeleteInvoiceDialog({ id, number }: { id: string; number: string }) {
   const [open, setOpen] = useState(false);
@@ -54,23 +55,27 @@ export function DeleteInvoiceDialog({ id, number }: { id: string; number: string
 
 type SendProps = {
   id: string;
+  from: { name: string; email: string };
   to: { name: string; email: string };
+  replyTo: string;
   defaultSubject: string;
   defaultMessage: string;
-  publicUrl: string;
+  email: Omit<InvoiceEmailInput, "message">;
 };
 
-// Emails the client a link to the invoice. Shows who gets it, lets you edit the subject and message,
-// and previews the page they'll see. Sending marks a draft as sent.
-export function SendInvoiceDialog({ id, to, defaultSubject, defaultMessage, publicUrl }: SendProps) {
+// Emails the client a link to the invoice. Shows the whole email as they'll get it, updating as you type.
+// Sending marks a draft as sent.
+export function SendInvoiceDialog({ id, from, to, replyTo, defaultSubject, defaultMessage, email }: SendProps) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [subject, setSubject] = useState(defaultSubject);
+  const [message, setMessage] = useState(defaultMessage);
+  const html = useMemo(() => invoiceEmailHtml({ ...email, message }), [email, message]);
 
-  function send(formData: FormData) {
-    const fields = { subject: String(formData.get("subject")), message: String(formData.get("message")) };
+  function send() {
     startTransition(async () => {
       try {
-        const { error, caughtBy } = await sendInvoiceAction(id, fields);
+        const { error, caughtBy } = await sendInvoiceAction(id, { subject, message });
         if (error) return void toast.error(error);
         toast.success(caughtBy ? `Test send: it went to ${caughtBy}, not to ${to.email}` : `Sent to ${to.email}`);
         setOpen(false);
@@ -85,42 +90,60 @@ export function SendInvoiceDialog({ id, to, defaultSubject, defaultMessage, publ
       <DialogTrigger render={<Button size="sm" />}>
         <SendIcon /> Send to client
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>Send to client</DialogTitle>
-          <DialogDescription>They&apos;ll get a link to view, print or save the invoice. No sign-in needed.</DialogDescription>
+          <DialogDescription>They&apos;ll get this email with a link to view, print or save the invoice. No sign-in needed.</DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => {
-            e.preventDefault(); // keeps what you typed if sending fails
-            send(new FormData(e.currentTarget));
+            e.preventDefault();
+            send();
           }}
-          className="grid gap-4"
+          className="grid gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
         >
-          <div className="grid gap-2">
-            <Label>To</Label>
-            {to.email ? (
-              <p className="text-[13px]">
-                {to.name} <span className="text-muted-foreground">&lt;{to.email}&gt;</span>
-              </p>
-            ) : (
-              <p className="text-[13px] text-destructive">This invoice has no client email.</p>
-            )}
+          <div className="grid content-start gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="send-subject">Subject</Label>
+              <Input id="send-subject" value={subject} onChange={(e) => setSubject(e.target.value)} required maxLength={200} autoComplete="off" data-1p-ignore />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="send-message">Message</Label>
+              <Textarea id="send-message" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={5000} className="min-h-48" />
+              <p className="text-xs text-muted-foreground">The amount, due date and a View invoice button are added below your message.</p>
+            </div>
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor="send-subject">Subject</Label>
-            <Input id="send-subject" name="subject" defaultValue={defaultSubject} required maxLength={200} autoComplete="off" data-1p-ignore />
+
+          <div className="overflow-hidden rounded-lg border">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b bg-muted/50 px-4 py-3 text-[13px]">
+              <dt className="text-muted-foreground">From</dt>
+              <dd className="truncate">
+                {from.name} <span className="text-muted-foreground">&lt;{from.email}&gt;</span>
+              </dd>
+              <dt className="text-muted-foreground">To</dt>
+              <dd className="truncate">
+                {to.email ? (
+                  <>
+                    {to.name} <span className="text-muted-foreground">&lt;{to.email}&gt;</span>
+                  </>
+                ) : (
+                  <span className="text-destructive">This invoice has no client email.</span>
+                )}
+              </dd>
+              <dt className="text-muted-foreground">Reply-To</dt>
+              <dd className="truncate text-muted-foreground">{replyTo}</dd>
+              <dt className="text-muted-foreground">Subject</dt>
+              <dd className="truncate font-medium">{subject}</dd>
+            </dl>
+            {/* sandbox: the preview can't run scripts; links in it open in a new tab. */}
+            <iframe title="Email preview" srcDoc={html.replace("<head>", '<head><base target="_blank">')} sandbox="allow-popups allow-popups-to-escape-sandbox" className="h-[420px] w-full bg-[#f4f4f5]" />
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor="send-message">Message</Label>
-            <Textarea id="send-message" name="message" defaultValue={defaultMessage} maxLength={5000} className="min-h-40" />
-            <p className="text-xs text-muted-foreground">A link to the invoice is added below your message.</p>
-          </div>
-          <DialogFooter className="sm:justify-between">
-            <Button variant="ghost" nativeButton={false} render={<a href={publicUrl} target="_blank" rel="noreferrer" />}>
-              <ExternalLinkIcon /> Preview
+
+          <DialogFooter className="md:col-span-2">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+              Cancel
             </Button>
-            <Button type="submit" disabled={pending || !to.email}>
+            <Button type="submit" disabled={pending || !to.email || !subject.trim()}>
               {pending ? "Sending…" : "Send"}
             </Button>
           </DialogFooter>
