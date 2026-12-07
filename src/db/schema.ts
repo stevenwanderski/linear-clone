@@ -199,6 +199,9 @@ export const clients = pgTable("clients", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  contactName: text("contact_name").default("").notNull(), // the person invoices go to
+  email: text("email").default("").notNull(),
+  address: text("address").default("").notNull(), // printed on invoices; free text, newlines kept
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -226,3 +229,15 @@ export const timeEntries = pgTable(
   },
   (table) => [unique("time_entries_project_date_unique").on(table.clientProjectId, table.date)],
 );
+
+// One row per user, created on first save. What's printed on every invoice, plus the next invoice number.
+export const billingSettings = pgTable("billing_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  businessName: text("business_name").default("").notNull(),
+  businessAddress: text("business_address").default("").notNull(),
+  nextInvoiceNumber: integer("next_invoice_number").default(1).notNull(),
+  termsDays: integer("terms_days").default(30).notNull(), // due date = issue date + this
+  notes: text("notes").default("").notNull(), // default notes / payment instructions for new invoices
+});

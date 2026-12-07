@@ -71,6 +71,20 @@
       "when": 1796597414047,
       "tag": "0009_nervous_molecule_man",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796604777096,
+      "tag": "0010_lovely_hammerhead",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796606328351,
+      "tag": "0011_zippy_quicksilver",
+      "breakpoints": true
     }
   ]
 }

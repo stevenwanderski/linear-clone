@@ -1,11 +1,22 @@
 import { z } from "zod";
 import { and, asc, between, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { clientProjects, clients, timeEntries } from "@/db/schema";
+import { billingSettings, clientProjects, clients, timeEntries } from "@/db/schema";
 import { addDays, isDay } from "./time";
 
 export const clientInput = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
+  contactName: z.string().trim().min(1, "Contact name is required").max(100),
+  email: z.email("Enter a valid email").max(254),
+  address: z.string().trim().max(500).optional(),
+});
+
+export const billingSettingsInput = z.object({
+  businessName: z.string().trim().max(100),
+  businessAddress: z.string().trim().max(500),
+  nextInvoiceNumber: z.number({ error: "Next invoice number must be a number" }).int().min(1, "Next invoice number must be at least 1").max(9_999_999),
+  termsDays: z.number({ error: "Terms must be a number of days" }).int().min(0, "Terms can't be negative").max(365),
+  notes: z.string().trim().max(2000),
 });
 
 export const clientProjectInput = z.object({
@@ -30,6 +41,13 @@ const ownedClientIds = (userId: string) => db.select({ id: clients.id }).from(cl
 
 export async function listClients(userId: string) {
   return db.select().from(clients).where(ownedBy(userId)).orderBy(asc(clients.name));
+}
+
+// Returns null if this user has no such client.
+export async function getClient(userId: string, id: string) {
+  if (!isId(id)) return null;
+  const [client] = await db.select().from(clients).where(and(ownedBy(userId), eq(clients.id, id)));
+  return client ?? null;
 }
 
 export async function createClient(userId: string, input: z.input<typeof clientInput>) {
@@ -159,4 +177,20 @@ export async function saveTimeEntries(userId: string, input: z.input<typeof time
     }
   });
   return true;
+}
+
+// The user's invoice settings, or the defaults if they've never saved any.
+export async function getBillingSettings(userId: string) {
+  const [row] = await db.select().from(billingSettings).where(eq(billingSettings.userId, userId));
+  return row ?? { userId, businessName: "", businessAddress: "", nextInvoiceNumber: 1, termsDays: 30, notes: "" };
+}
+
+export async function saveBillingSettings(userId: string, input: z.input<typeof billingSettingsInput>) {
+  const data = billingSettingsInput.parse(input);
+  const [row] = await db
+    .insert(billingSettings)
+    .values({ ...data, userId })
+    .onConflictDoUpdate({ target: billingSettings.userId, set: data })
+    .returning();
+  return row;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { PencilIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -15,11 +16,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 type ClientProject = { id: string; name: string; rateCents: number };
-type Client = { id: string; name: string; projects: ClientProject[] };
-
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format;
 
 // Runs a server action, shows its error as a toast, and returns whether it worked.
 async function run(action: () => Promise<{ error?: string }>) {
@@ -33,71 +32,39 @@ async function run(action: () => Promise<{ error?: string }>) {
   }
 }
 
-export function Clients({ clients }: { clients: Client[] }) {
-  const [pending, startTransition] = useTransition();
+// Adds a client (no `client`) and opens its page, or edits/deletes one. Deleting goes back to the list.
+type ClientFields = { name: string; contactName: string; email: string; address: string };
 
-  function create(formData: FormData) {
-    startTransition(async () => {
-      await run(() => createClientAction({ name: String(formData.get("name")) }));
-    });
-  }
-
-  return (
-    <div className="grid gap-4">
-      <form action={create} className="flex items-end gap-2">
-        <div className="grid flex-1 gap-2">
-          <Label htmlFor="client-name">New client</Label>
-          <Input id="client-name" name="name" placeholder="Acme Inc." required maxLength={100} autoComplete="off" data-1p-ignore />
-        </div>
-        <Button type="submit" disabled={pending}>{pending ? "Adding…" : "Add client"}</Button>
-      </form>
-
-      {clients.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-6 text-center text-[13px] text-muted-foreground">
-          No clients yet. Add one above, then give it projects with hourly rates.
-        </p>
-      ) : (
-        clients.map((client) => (
-          <div key={client.id} className="rounded-lg border">
-            <div className="flex items-center gap-2 border-b px-4 py-2">
-              <h2 className="flex-1 truncate text-[13px] font-semibold">{client.name}</h2>
-              <ProjectDialog clientId={client.id} />
-              <ClientDialog client={client} />
-            </div>
-            {client.projects.length === 0 ? (
-              <p className="px-4 py-3 text-[13px] text-muted-foreground">No projects yet.</p>
-            ) : (
-              <ul className="divide-y">
-                {client.projects.map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 px-4 py-2 text-[13px]">
-                    <span className="flex-1 truncate">{p.name}</span>
-                    <span className="text-muted-foreground tabular-nums">{money(p.rateCents / 100)}/h</span>
-                    <ProjectDialog clientId={client.id} project={p} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ))
-      )}
-    </div>
-  );
-}
-
-// Rename or delete a client.
-function ClientDialog({ client }: { client: Client }) {
+export function ClientDialog({ client }: { client?: ClientFields & { id: string; projectCount: number } }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pending, startTransition] = useTransition();
 
   function save(formData: FormData) {
+    const field = (name: keyof ClientFields) => String(formData.get(name));
+    const fields = { name: field("name"), contactName: field("contactName"), email: field("email"), address: field("address") };
     startTransition(async () => {
-      if (await run(() => updateClientAction(client.id, { name: String(formData.get("name")) }))) setOpen(false);
+      if (client) {
+        if (await run(() => updateClientAction(client.id, fields))) setOpen(false);
+      } else {
+        try {
+          const { id, error } = await createClientAction(fields);
+          if (error) return void toast.error(error);
+          setOpen(false); // Next keeps the list page alive in the background; don't leave its dialog open
+          router.push(`/clients/${id}`);
+        } catch {
+          toast.error("Something went wrong. Try again.");
+        }
+      }
     });
   }
+  // On success the action redirects to the list. No try/catch: Next.js signals that redirect by throwing.
   function remove() {
+    if (!client) return;
     startTransition(async () => {
-      if (await run(() => deleteClientAction(client.id))) setOpen(false);
+      const { error } = await deleteClientAction(client.id);
+      if (error) toast.error(error);
     });
   }
 
@@ -109,11 +76,17 @@ function ClientDialog({ client }: { client: Client }) {
         if (!next) setConfirmingDelete(false);
       }}
     >
-      <DialogTrigger render={<Button variant="ghost" size="icon-xs" aria-label={`Edit ${client.name}`} />}>
-        <PencilIcon />
-      </DialogTrigger>
-      <DialogContent>
-        {confirmingDelete ? (
+      {client ? (
+        <DialogTrigger render={<Button variant="outline" size="sm" />}>
+          <PencilIcon /> Edit client
+        </DialogTrigger>
+      ) : (
+        <DialogTrigger render={<Button size="sm" />}>
+          <PlusIcon /> New client
+        </DialogTrigger>
+      )}
+      <DialogContent className="sm:max-w-lg">
+        {client && confirmingDelete ? (
           <DeleteConfirm
             title="Delete this client?"
             pending={pending}
@@ -122,25 +95,47 @@ function ClientDialog({ client }: { client: Client }) {
           >
             This permanently deletes <span className="font-medium">{client.name}</span> and{" "}
             <span className="font-medium">
-              {client.projects.length === 1 ? "its 1 project" : `all ${client.projects.length} of its projects`}
+              {client.projectCount === 1 ? "its 1 project" : `all ${client.projectCount} of its projects`}
             </span>
-            . This can&apos;t be undone.
+            , including their logged time. This can&apos;t be undone.
           </DeleteConfirm>
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Edit client</DialogTitle>
+              <DialogTitle>{client ? "Edit client" : "New client"}</DialogTitle>
             </DialogHeader>
-            <form action={save} className="grid gap-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault(); // keeps what you typed if the server rejects it; a form action would reset the fields
+                save(new FormData(e.currentTarget));
+              }}
+              className="grid gap-4"
+            >
               <div className="grid gap-2">
-                <Label htmlFor="edit-client-name">Name</Label>
-                <Input id="edit-client-name" name="name" defaultValue={client.name} required maxLength={100} autoFocus autoComplete="off" data-1p-ignore />
+                <Label htmlFor="client-name">Client name</Label>
+                <Input id="client-name" name="name" defaultValue={client?.name} placeholder="Acme Inc." required maxLength={100} autoFocus autoComplete="off" data-1p-ignore />
               </div>
-              <DialogFooter className="sm:justify-between">
-                <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmingDelete(true)}>
-                  Delete client
-                </Button>
-                <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <Label htmlFor="client-contact-name">Contact name</Label>
+                  <Input id="client-contact-name" name="contactName" defaultValue={client?.contactName} placeholder="Pat Lee" required maxLength={100} autoComplete="off" data-1p-ignore />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="client-email">Email</Label>
+                  <Input id="client-email" name="email" type="email" defaultValue={client?.email} placeholder="pat@acme.com" required maxLength={254} autoComplete="off" data-1p-ignore />
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="client-address">Address</Label>
+                <Textarea id="client-address" name="address" defaultValue={client?.address} maxLength={500} data-1p-ignore placeholder={"123 Main St\nSpringfield, IL 62701"} />
+              </div>
+              <DialogFooter className={client ? "sm:justify-between" : undefined}>
+                {client && (
+                  <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirmingDelete(true)}>
+                    Delete client
+                  </Button>
+                )}
+                <Button type="submit" disabled={pending}>{pending ? "Saving…" : client ? "Save" : "Add client"}</Button>
               </DialogFooter>
             </form>
           </>
@@ -151,7 +146,7 @@ function ClientDialog({ client }: { client: Client }) {
 }
 
 // Adds a project to a client, or edits/deletes one when given `project`.
-function ProjectDialog({ clientId, project }: { clientId: string; project?: ClientProject }) {
+export function ProjectDialog({ clientId, project }: { clientId: string; project?: ClientProject }) {
   const [open, setOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -184,8 +179,8 @@ function ProjectDialog({ clientId, project }: { clientId: string; project?: Clie
           <PencilIcon />
         </DialogTrigger>
       ) : (
-        <DialogTrigger render={<Button variant="ghost" size="xs" />}>
-          <PlusIcon /> Project
+        <DialogTrigger render={<Button variant="outline" size="sm" />}>
+          <PlusIcon /> New project
         </DialogTrigger>
       )}
       <DialogContent>
@@ -203,7 +198,13 @@ function ProjectDialog({ clientId, project }: { clientId: string; project?: Clie
             <DialogHeader>
               <DialogTitle>{project ? "Edit project" : "New project"}</DialogTitle>
             </DialogHeader>
-            <form action={save} className="grid gap-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault(); // keeps what you typed if the server rejects it; a form action would reset the fields
+                save(new FormData(e.currentTarget));
+              }}
+              className="grid gap-4"
+            >
               <div className="grid gap-2">
                 <Label htmlFor="client-project-name">Name</Label>
                 <Input id="client-project-name" name="name" defaultValue={project?.name} placeholder="Website redesign" required maxLength={100} autoFocus autoComplete="off" data-1p-ignore />
