@@ -38,7 +38,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <Suspense
           fallback={
             <div className="mt-4 grid gap-2 px-2">
-              <p className="mb-1 text-xs font-medium text-muted-foreground">Projects</p>
+              <p className="mb-1 text-xs font-medium text-muted-foreground">Tasks</p>
               <Skeleton className="h-4 w-3/4" />
               <Skeleton className="h-4 w-1/2" />
             </div>
