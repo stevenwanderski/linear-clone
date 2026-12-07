@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { formatInvoiceNumber } from "@/lib/time";
+import { siteUrl } from "@/lib/brand";
+import { sendEmail } from "@/lib/email";
 import { z } from "zod";
 import {
   billingSettingsInput,
@@ -12,6 +14,8 @@ import {
   createClient,
   createInvoice,
   deleteInvoice,
+  getInvoice,
+  markInvoiceSent,
   invoiceStatusInput,
   setInvoiceStatus,
   newInvoiceInput,
@@ -152,4 +156,30 @@ export async function deleteInvoiceAction(id: string): Result {
   const user = await requireUser();
   if (!(await deleteInvoice(user.id, id))) return { error: "Invoice not found" };
   redirect("/invoices");
+}
+
+const sendInvoiceInput = z.object({
+  subject: z.string().trim().min(1, "Subject is required").max(200),
+  message: z.string().trim().max(5000),
+});
+
+// Emails the client a link to the invoice, then marks a draft as sent. Replies go to the signed-in user.
+// `caughtBy`: where a test send went instead of the client (see src/lib/email.ts).
+export async function sendInvoiceAction(id: string, fields: { subject: string; message: string }): Promise<{ error?: string; caughtBy?: string }> {
+  const user = await requireUser();
+  const input = sendInvoiceInput.safeParse(fields);
+  if (!input.success) return { error: input.error.issues[0].message };
+  const invoice = await getInvoice(user.id, id);
+  if (!invoice) return { error: "Invoice not found" };
+  if (!invoice.clientEmail) return { error: "This invoice has no client email. Add one to the client, then create the invoice again." };
+
+  // The link always goes last, so editing the message can't drop it.
+  const text = `${input.data.message}\n\nView invoice ${formatInvoiceNumber(invoice.number)}: ${siteUrl}/i/${invoice.publicToken}`;
+  const fromName = invoice.businessName || user.name;
+  const { error, caughtBy } = await sendEmail({ fromName, to: invoice.clientEmail, replyTo: user.email, subject: input.data.subject, text });
+  if (error) return { error };
+
+  await markInvoiceSent(user.id, invoice.id);
+  refresh();
+  return { caughtBy };
 }

@@ -346,3 +346,18 @@ export async function deleteInvoice(userId: string, id: string) {
     .returning({ id: invoices.id });
   return deleted.length > 0;
 }
+
+// The invoice behind a public link, for anyone holding it: no user check, the token is the secret.
+export async function getPublicInvoice(token: string) {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
+  const [invoice] = await db.select({ id: invoices.id, ownerId: invoices.ownerId }).from(invoices).where(eq(invoices.publicToken, token));
+  return invoice ? getInvoice(invoice.ownerId, invoice.id) : null;
+}
+
+// After emailing it: a draft becomes sent. One already sent or paid keeps its status.
+export async function markInvoiceSent(userId: string, id: string) {
+  await db
+    .update(invoices)
+    .set({ status: "sent" })
+    .where(and(eq(invoices.ownerId, userId), eq(invoices.id, id), eq(invoices.status, "draft")));
+}

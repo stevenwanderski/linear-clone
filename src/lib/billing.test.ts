@@ -235,6 +235,28 @@ describe("invoices", () => {
     expect(await billing.previewInvoice(alice, client.id, "2026-12-01", "2026-12-31")).toHaveLength(1); // still unbilled
   });
 
+  test("the public link finds only its own invoice", async () => {
+    const [listed] = await billing.listInvoices(alice);
+    const invoice = (await billing.getInvoice(alice, listed.id))!;
+    expect(invoice.publicToken).toMatch(/^[0-9a-f]{64}$/);
+    expect((await billing.getPublicInvoice(invoice.publicToken))?.id).toBe(invoice.id);
+    expect(await billing.getPublicInvoice("0".repeat(64))).toBeNull();
+    expect(await billing.getPublicInvoice(invoice.id)).toBeNull(); // the id isn't the token
+    expect(await billing.getPublicInvoice("")).toBeNull();
+  });
+
+  test("sending marks a draft as sent, but never undoes paid", async () => {
+    const [listed] = await billing.listInvoices(alice);
+    await billing.markInvoiceSent(bob, listed.id);
+    expect((await billing.getInvoice(alice, listed.id))!.status).toBe("draft");
+    await billing.markInvoiceSent(alice, listed.id);
+    expect((await billing.getInvoice(alice, listed.id))!.status).toBe("sent");
+    await billing.setInvoiceStatus(alice, listed.id, "paid");
+    await billing.markInvoiceSent(alice, listed.id);
+    expect((await billing.getInvoice(alice, listed.id))!.status).toBe("paid");
+    await billing.setInvoiceStatus(alice, listed.id, "draft"); // later tests expect a draft
+  });
+
   test("a client with invoices can't be deleted", async () => {
     expect(await billing.deleteClient(alice, client.id)).toBe("has-invoices");
   });

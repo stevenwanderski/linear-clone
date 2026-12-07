@@ -1,4 +1,4 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   pgTable,
   pgEnum,
@@ -275,6 +275,12 @@ export const invoices = pgTable(
     clientAddress: text("client_address").notNull(),
     notes: text("notes").notNull(),
     totalCents: integer("total_cents").notNull(),
+    // The secret in the invoice's public link (/i/<token>), which the client opens without signing in.
+    // 64 hex characters from two random UUIDs (244 random bits): unguessable. The database fills it in.
+    publicToken: text("public_token")
+      .default(sql`replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')`)
+      .notNull()
+      .unique(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [unique("invoices_owner_number_unique").on(table.ownerId, table.number)],
