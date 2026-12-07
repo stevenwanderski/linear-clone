@@ -12,7 +12,7 @@ import { addDays, formatDuration, parseDuration } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 type Project = { id: string; clientName: string; name: string };
-type Entry = { clientProjectId: string; date: string; minutes: number };
+type Entry = { clientProjectId: string; date: string; minutes: number; invoiced: boolean };
 
 const cellKey = (projectId: string, day: string) => `${projectId}|${day}`;
 const dayName = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format;
@@ -26,6 +26,7 @@ const minutesOf = (text: string | undefined) => parseDuration(text ?? "") ?? 0;
 export function WeekGrid({ weekStart, projects, entries }: { weekStart: string; projects: Project[]; entries: Entry[] }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const saved = new Map(entries.map((e) => [cellKey(e.clientProjectId, e.date), e.minutes]));
+  const invoiced = new Set(entries.filter((e) => e.invoiced).map((e) => cellKey(e.clientProjectId, e.date)));
 
   // Rows start as the projects with time this week; "New row" adds more.
   const [rowIds, setRowIds] = useState(() => projects.filter((p) => entries.some((e) => e.clientProjectId === p.id)).map((p) => p.id));
@@ -116,10 +117,13 @@ export function WeekGrid({ weekStart, projects, entries }: { weekStart: string; 
                 </td>
                 {days.map((day) => {
                   const key = cellKey(p.id, day);
+                  const locked = invoiced.has(key); // on an invoice: read-only until that invoice is deleted
                   return (
                     <td key={day} className="px-1 py-2">
                       <Input
-                        aria-label={`${p.name}, ${dayName(utc(day))} ${monthDay(utc(day))}`}
+                        aria-label={`${p.name}, ${dayName(utc(day))} ${monthDay(utc(day))}${locked ? ", invoiced" : ""}`}
+                        readOnly={locked}
+                        title={locked ? "On an invoice" : undefined}
                         value={values[key] ?? ""}
                         onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
                         // Tidy "1.5" into "1:30" once you leave the cell; leave unreadable text for Save to flag.
@@ -129,7 +133,11 @@ export function WeekGrid({ weekStart, projects, entries }: { weekStart: string; 
                         }}
                         inputMode="decimal"
                         autoComplete="off"
-                        className={cn("h-8 text-center tabular-nums", parseDuration(values[key] ?? "") === null && "border-destructive")}
+                        className={cn(
+                          "h-8 text-center tabular-nums",
+                          parseDuration(values[key] ?? "") === null && "border-destructive",
+                          locked && "cursor-default border-transparent bg-muted text-muted-foreground focus-visible:ring-0",
+                        )}
                       />
                     </td>
                   );

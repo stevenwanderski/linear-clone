@@ -3,12 +3,16 @@
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { requireUser } from "@/lib/auth";
+import { formatInvoiceNumber } from "@/lib/time";
 import { z } from "zod";
 import {
   billingSettingsInput,
   clientInput,
   clientProjectInput,
   createClient,
+  createInvoice,
+  newInvoiceInput,
+  previewInvoice,
   createClientProject,
   deleteClient,
   deleteClientProject,
@@ -44,7 +48,9 @@ export async function updateClientAction(id: string, fields: { name: string; con
 // Deletes the client, then goes to the list: the client's page no longer exists.
 export async function deleteClientAction(id: string): Result {
   const user = await requireUser();
-  if (!(await deleteClient(user.id, id))) return { error: "Client not found" };
+  const result = await deleteClient(user.id, id);
+  if (result === "not-found") return { error: "Client not found" };
+  if (result === "has-invoices") return { error: "This client has invoices, so it can't be deleted" };
   redirect("/clients");
 }
 
@@ -77,7 +83,9 @@ export async function saveTimeAction(cells: { clientProjectId: string; date: str
   const user = await requireUser();
   const input = z.array(timeCellInput).max(500).safeParse(cells);
   if (!input.success) return { error: input.error.issues[0].message };
-  if (!(await saveTimeEntries(user.id, input.data))) return { error: "Client project not found" };
+  const result = await saveTimeEntries(user.id, input.data);
+  if (result === "not-found") return { error: "Client project not found" };
+  if (result === "invoiced") return { error: "Some of this time is already on an invoice, so it can't change" };
   refresh();
   return {};
 }
@@ -101,4 +109,28 @@ export async function saveBillingSettingsAction(fields: {
   await saveBillingSettings(user.id, input.data);
   refresh();
   return {};
+}
+
+// What the invoice would contain, for the live preview on the New invoice page.
+export async function previewInvoiceAction(clientId: string, periodStart: string, periodEnd: string) {
+  const user = await requireUser();
+  return previewInvoice(user.id, clientId, periodStart, periodEnd);
+}
+
+export async function createInvoiceAction(fields: {
+  clientId: string;
+  periodStart: string;
+  periodEnd: string;
+  issueDate: string;
+  notes: string;
+}): Promise<{ id?: string; error?: string }> {
+  const user = await requireUser();
+  const input = newInvoiceInput.safeParse(fields);
+  if (!input.success) return { error: input.error.issues[0].message };
+  const result = await createInvoice(user.id, input.data);
+  if ("id" in result) return { id: result.id };
+  if (result.error === "no-time") return { error: "No unbilled time for this client in that period" };
+  if (result.error === "number-taken")
+    return { error: `Invoice ${formatInvoiceNumber(result.number!)} already exists. Change the next invoice number in Settings.` };
+  return { error: "Client not found" };
 }

@@ -11,7 +11,7 @@ vi.mock("@/db", async () => {
 });
 
 const { db } = await import("@/db");
-const { user } = await import("@/db/schema");
+const { invoices, user } = await import("@/db/schema");
 const billing = await import("./billing");
 
 // Contact details every client needs; the tests below are about other fields.
@@ -38,13 +38,13 @@ describe("clients", () => {
 
   test("a user can't rename or delete someone else's client", async () => {
     expect(await billing.updateClient(bob, acme.id, { name: "Hacked", ...contact })).toBeNull();
-    expect(await billing.deleteClient(bob, acme.id)).toBe(false);
+    expect(await billing.deleteClient(bob, acme.id)).toBe("not-found");
     expect((await billing.listClients(alice))[0].name).toBe("Acme");
   });
 
   test("a malformed id is not found", async () => {
     expect(await billing.updateClient(alice, "nope", { name: "x", ...contact })).toBeNull();
-    expect(await billing.deleteClient(alice, "nope")).toBe(false);
+    expect(await billing.deleteClient(alice, "nope")).toBe("not-found");
   });
 });
 
@@ -72,7 +72,7 @@ describe("client projects", () => {
   test("deleting a client deletes its projects", async () => {
     const temp = await billing.createClient(alice, { name: "Temp", ...contact });
     await billing.createClientProject(alice, temp.id, { name: "Gone", rateCents: 100 });
-    expect(await billing.deleteClient(alice, temp.id)).toBe(true);
+    expect(await billing.deleteClient(alice, temp.id)).toBe("deleted");
     expect((await billing.listClientProjects(alice)).map((p) => p.name)).toEqual(["Website"]);
   });
 });
@@ -81,7 +81,7 @@ describe("time entries", () => {
   const day = "2026-11-30"; // a Monday in the week of 2026-11-29
 
   test("saving writes, overwrites and clears cells", async () => {
-    expect(await billing.saveTimeEntries(alice, [{ clientProjectId: site.id, date: day, minutes: 90 }])).toBe(true);
+    expect(await billing.saveTimeEntries(alice, [{ clientProjectId: site.id, date: day, minutes: 90 }])).toBe("saved");
     expect(await billing.listWeekEntries(alice, "2026-11-29")).toMatchObject([{ date: day, minutes: 90 }]);
 
     await billing.saveTimeEntries(alice, [{ clientProjectId: site.id, date: day, minutes: 120 }]);
@@ -101,7 +101,7 @@ describe("time entries", () => {
   });
 
   test("a user can't log time to someone else's project, or see theirs", async () => {
-    expect(await billing.saveTimeEntries(bob, [{ clientProjectId: site.id, date: day, minutes: 60 }])).toBe(false);
+    expect(await billing.saveTimeEntries(bob, [{ clientProjectId: site.id, date: day, minutes: 60 }])).toBe("not-found");
     expect(await billing.listWeekEntries(bob, "2026-11-29")).toEqual([]);
   });
 
@@ -113,7 +113,7 @@ describe("time entries", () => {
         { clientProjectId: bobSite.id, date: day, minutes: 60 },
         { clientProjectId: site.id, date: day, minutes: 60 },
       ]),
-    ).toBe(false);
+    ).toBe("not-found");
     expect(await billing.listWeekEntries(bob, "2026-11-29")).toEqual([]);
   });
 
@@ -152,4 +152,100 @@ test("a client needs a contact name and a valid email", async () => {
   const c = await billing.createClient(alice, { name: "Contacted", contactName: "Pat Lee", email: "pat@lee.com" });
   expect(c).toMatchObject({ contactName: "Pat Lee", email: "pat@lee.com" });
   await billing.deleteClient(alice, c.id);
+});
+
+describe("invoices", () => {
+  // Alice's own client for these tests, so earlier tests' time doesn't leak in.
+  let client: { id: string };
+  let design: { id: string };
+  let dev: { id: string };
+  const settings = { businessName: "Alice LLC", businessAddress: "1 Main St", termsDays: 15, notes: "" };
+
+  beforeAll(async () => {
+    client = await billing.createClient(alice, { name: "Billed Co", contactName: "Sam", email: "sam@billed.co", address: "5 Bill St" });
+    design = (await billing.createClientProject(alice, client.id, { name: "Design", rateCents: 10000 }))!; // $100/h
+    dev = (await billing.createClientProject(alice, client.id, { name: "Dev", rateCents: 15000 }))!; // $150/h
+    await billing.saveBillingSettings(alice, { ...settings, nextInvoiceNumber: 200 });
+    await billing.saveTimeEntries(alice, [
+      { clientProjectId: dev.id, date: "2026-11-02", minutes: 90 },
+      { clientProjectId: dev.id, date: "2026-11-03", minutes: 60 },
+      { clientProjectId: design.id, date: "2026-11-03", minutes: 30 },
+      { clientProjectId: dev.id, date: "2026-12-01", minutes: 60 }, // outside November
+    ]);
+  });
+
+  const november = { periodStart: "2026-11-01", periodEnd: "2026-11-30", issueDate: "2026-12-01", notes: "Thanks" };
+
+  test("the preview has one line per project: hours times rate", async () => {
+    expect(await billing.previewInvoice(alice, client.id, "2026-11-01", "2026-11-30")).toEqual([
+      { description: "Design", minutes: 30, rateCents: 10000, amountCents: 5000 },
+      { description: "Dev", minutes: 150, rateCents: 15000, amountCents: 37500 },
+    ]);
+  });
+
+  test("someone else can't invoice your client or see your invoice", async () => {
+    expect(await billing.createInvoice(bob, { ...november, clientId: client.id })).toEqual({ error: "client-not-found" });
+    expect(await billing.previewInvoice(bob, client.id, "2026-11-01", "2026-11-30")).toEqual([]);
+  });
+
+  test("creating one snapshots everything, takes the next number and bills the time", async () => {
+    const created = await billing.createInvoice(alice, { ...november, clientId: client.id });
+    if (!("id" in created)) throw new Error(`expected an invoice, got ${created.error}`);
+
+    const invoice = await billing.getInvoice(alice, created.id);
+    expect(invoice).toMatchObject({
+      number: 200,
+      status: "draft",
+      issueDate: "2026-12-01",
+      dueDate: "2026-12-16", // 15-day terms
+      businessName: "Alice LLC",
+      clientName: "Billed Co",
+      clientEmail: "sam@billed.co",
+      notes: "Thanks",
+      totalCents: 42500,
+    });
+    expect(invoice!.lines.map((l) => l.description)).toEqual(["Design", "Dev"]);
+    expect((await billing.getBillingSettings(alice)).nextInvoiceNumber).toBe(201);
+    expect(await billing.getInvoice(bob, created.id)).toBeNull();
+
+    // Editing the client later leaves the invoice alone.
+    await billing.updateClient(alice, client.id, { name: "Renamed Co", contactName: "Sam", email: "sam@billed.co" });
+    expect((await billing.getInvoice(alice, created.id))!.clientName).toBe("Billed Co");
+  });
+
+  test("billed time is locked and can't be invoiced twice", async () => {
+    expect(await billing.previewInvoice(alice, client.id, "2026-11-01", "2026-11-30")).toEqual([]);
+    expect(await billing.createInvoice(alice, { ...november, clientId: client.id })).toEqual({ error: "no-time" });
+
+    expect(await billing.saveTimeEntries(alice, [{ clientProjectId: dev.id, date: "2026-11-02", minutes: 0 }])).toBe("invoiced");
+    expect(await billing.saveTimeEntries(alice, [{ clientProjectId: dev.id, date: "2026-11-02", minutes: 30 }])).toBe("invoiced");
+    const week = await billing.listWeekEntries(alice, "2026-11-01");
+    expect(week.find((e) => e.date === "2026-11-02")).toMatchObject({ minutes: 90, invoiced: true });
+
+    // Unbilled time is still editable.
+    expect(await billing.saveTimeEntries(alice, [{ clientProjectId: dev.id, date: "2026-12-01", minutes: 120 }])).toBe("saved");
+    expect((await billing.listWeekEntries(alice, "2026-11-29")).find((e) => e.date === "2026-12-01")).toMatchObject({ invoiced: false });
+  });
+
+  test("a next number that's already used is refused, and nothing changes", async () => {
+    await billing.saveBillingSettings(alice, { ...settings, nextInvoiceNumber: 200 });
+    const december = { periodStart: "2026-12-01", periodEnd: "2026-12-31", issueDate: "2027-01-01", notes: "", clientId: client.id };
+    expect(await billing.createInvoice(alice, december)).toEqual({ error: "number-taken", number: 200 });
+    expect((await billing.getBillingSettings(alice)).nextInvoiceNumber).toBe(200);
+    expect(await billing.previewInvoice(alice, client.id, "2026-12-01", "2026-12-31")).toHaveLength(1); // still unbilled
+  });
+
+  test("a client with invoices can't be deleted", async () => {
+    expect(await billing.deleteClient(alice, client.id)).toBe("has-invoices");
+  });
+
+  test("deleting an invoice frees its time", async () => {
+    await db.delete(invoices); // 3c adds deleteInvoice; this checks the database rule it relies on
+    expect((await billing.listWeekEntries(alice, "2026-11-01")).find((e) => e.date === "2026-11-02")).toMatchObject({ invoiced: false });
+    expect(await billing.previewInvoice(alice, client.id, "2026-11-01", "2026-11-30")).toHaveLength(2);
+  });
+
+  test("the period can't end before it starts", async () => {
+    await expect(billing.createInvoice(alice, { ...november, clientId: client.id, periodStart: "2026-12-01" })).rejects.toThrow();
+  });
 });

@@ -29,3 +29,6 @@ export function weekStart(day: string) {
 // A real calendar day: round-tripping catches "2026-02-30", which Date would roll into March.
 export const isDay = (s: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && addDays(s, 0) === s;
+
+// 124 -> "0000124", like FreshBooks.
+export const formatInvoiceNumber = (n: number) => String(n).padStart(7, "0");

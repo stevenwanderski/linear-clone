@@ -11,6 +11,7 @@ import {
   doublePrecision,
   date,
   unique,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -225,6 +226,8 @@ export const timeEntries = pgTable(
       .references(() => clientProjects.id, { onDelete: "cascade" }),
     date: date("date", { mode: "string" }).notNull(), // "2026-11-30"
     minutes: integer("minutes").notNull(),
+    // Set once the time is on an invoice: it's then locked. Deleting the invoice frees it again.
+    invoiceId: uuid("invoice_id").references((): AnyPgColumn => invoices.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [unique("time_entries_project_date_unique").on(table.clientProjectId, table.date)],
@@ -240,4 +243,51 @@ export const billingSettings = pgTable("billing_settings", {
   nextInvoiceNumber: integer("next_invoice_number").default(1).notNull(),
   termsDays: integer("terms_days").default(30).notNull(), // due date = issue date + this
   notes: text("notes").default("").notNull(), // default notes / payment instructions for new invoices
+});
+
+export const invoiceStatus = pgEnum("invoice_status", ["draft", "sent", "paid"]);
+
+// A snapshot: names, addresses and amounts are copied in when it's created, so later edits to the
+// client, its projects or your settings never change an invoice you've already sent.
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // A client with invoices can't be deleted, so sent invoices are never lost. "no action" rather than
+    // "restrict": it's checked at the end of the statement, so deleting a whole user still cascades.
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "no action" }),
+    number: integer("number").notNull(), // shown as 0000124
+    status: invoiceStatus("status").default("draft").notNull(),
+    issueDate: date("issue_date", { mode: "string" }).notNull(),
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    periodStart: date("period_start", { mode: "string" }).notNull(), // the time it covers
+    periodEnd: date("period_end", { mode: "string" }).notNull(),
+    businessName: text("business_name").notNull(),
+    businessAddress: text("business_address").notNull(),
+    clientName: text("client_name").notNull(),
+    clientContactName: text("client_contact_name").notNull(),
+    clientEmail: text("client_email").notNull(),
+    clientAddress: text("client_address").notNull(),
+    notes: text("notes").notNull(),
+    totalCents: integer("total_cents").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [unique("invoices_owner_number_unique").on(table.ownerId, table.number)],
+);
+
+// One line per client project: its hours on this invoice times its rate at the time.
+export const invoiceLines = pgTable("invoice_lines", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  invoiceId: uuid("invoice_id")
+    .notNull()
+    .references(() => invoices.id, { onDelete: "cascade" }),
+  description: text("description").notNull(), // the project's name
+  minutes: integer("minutes").notNull(),
+  rateCents: integer("rate_cents").notNull(),
+  amountCents: integer("amount_cents").notNull(),
 });

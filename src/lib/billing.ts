@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { and, asc, between, eq, inArray } from "drizzle-orm";
+import { and, asc, between, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { billingSettings, clientProjects, clients, timeEntries } from "@/db/schema";
+import { billingSettings, clientProjects, clients, invoiceLines, invoices, timeEntries } from "@/db/schema";
 import { addDays, isDay } from "./time";
 
 export const clientInput = z.object({
@@ -71,14 +71,17 @@ export async function updateClient(userId: string, id: string, input: z.input<ty
   return client ?? null;
 }
 
-// Deletes the client and, through ON DELETE CASCADE, its client projects. Returns false if not found.
-export async function deleteClient(userId: string, id: string) {
-  if (!isId(id)) return false;
+// Deletes the client and, through ON DELETE CASCADE, its client projects and their time.
+// Refuses if the client has invoices: those must never disappear.
+export async function deleteClient(userId: string, id: string): Promise<"deleted" | "not-found" | "has-invoices"> {
+  if (!isId(id)) return "not-found";
+  const [invoice] = await db.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.ownerId, userId), eq(invoices.clientId, id))).limit(1);
+  if (invoice) return "has-invoices";
   const deleted = await db
     .delete(clients)
     .where(and(ownedBy(userId), eq(clients.id, id)))
     .returning({ id: clients.id });
-  return deleted.length > 0;
+  return deleted.length > 0 ? "deleted" : "not-found";
 }
 
 // Client projects with their client's name, sorted by client then project.
@@ -143,6 +146,7 @@ export async function listWeekEntries(userId: string, weekStart: string) {
       clientProjectId: timeEntries.clientProjectId,
       date: timeEntries.date,
       minutes: timeEntries.minutes,
+      invoiced: isNotNull(timeEntries.invoiceId).mapWith(Boolean),
     })
     .from(timeEntries)
     .innerJoin(clientProjects, eq(timeEntries.clientProjectId, clientProjects.id))
@@ -151,16 +155,24 @@ export async function listWeekEntries(userId: string, weekStart: string) {
 }
 
 // Saves grid cells: a cell with minutes is written (replacing what was there), a 0 cell is deleted.
-// All or nothing. Returns false, saving nothing, if any cell names a client project this user doesn't own.
-export async function saveTimeEntries(userId: string, input: z.input<typeof timeCellInput>[]) {
+// All or nothing: saves nothing if any cell names a client project this user doesn't own ("not-found"),
+// or would change time that's already on an invoice ("invoiced").
+export async function saveTimeEntries(userId: string, input: z.input<typeof timeCellInput>[]): Promise<"saved" | "not-found" | "invoiced"> {
   const cells = z.array(timeCellInput).max(500).parse(input);
-  if (cells.length === 0) return true;
+  if (cells.length === 0) return "saved";
   const ids = [...new Set(cells.map((c) => c.clientProjectId))];
   const owned = await db
     .select({ id: clientProjects.id })
     .from(clientProjects)
     .where(and(inArray(clientProjects.id, ids), inArray(clientProjects.clientId, ownedClientIds(userId))));
-  if (owned.length !== ids.length) return false;
+  if (owned.length !== ids.length) return "not-found";
+
+  const billed = await db
+    .select({ clientProjectId: timeEntries.clientProjectId, date: timeEntries.date })
+    .from(timeEntries)
+    .where(and(inArray(timeEntries.clientProjectId, ids), isNotNull(timeEntries.invoiceId)));
+  const billedKeys = new Set(billed.map((e) => `${e.clientProjectId}|${e.date}`));
+  if (cells.some((c) => billedKeys.has(`${c.clientProjectId}|${c.date}`))) return "invoiced";
 
   await db.transaction(async (tx) => {
     for (const { clientProjectId, date, minutes } of cells) {
@@ -176,7 +188,7 @@ export async function saveTimeEntries(userId: string, input: z.input<typeof time
       }
     }
   });
-  return true;
+  return "saved";
 }
 
 // The user's invoice settings, or the defaults if they've never saved any.
@@ -193,4 +205,103 @@ export async function saveBillingSettings(userId: string, input: z.input<typeof 
     .onConflictDoUpdate({ target: billingSettings.userId, set: data })
     .returning();
   return row;
+}
+
+export const newInvoiceInput = z
+  .object({
+    clientId: z.uuid(),
+    periodStart: z.string().refine(isDay, "Invalid start date"),
+    periodEnd: z.string().refine(isDay, "Invalid end date"),
+    issueDate: z.string().refine(isDay, "Invalid issue date"), // from the browser, so it's the user's own "today"
+    notes: z.string().trim().max(2000),
+  })
+  .refine((i) => i.periodStart <= i.periodEnd, "The period's start must be on or before its end");
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// The client's unbilled time in the period, one line per project: hours times the project's current rate.
+// Runs inside createInvoice's transaction (locking the rows it reads), or on its own for the preview.
+async function unbilledLines(q: typeof db | Tx, userId: string, clientId: string, start: string, end: string, lock = false) {
+  const query = q
+    .select({ id: timeEntries.id, minutes: timeEntries.minutes, projectId: clientProjects.id, projectName: clientProjects.name, rateCents: clientProjects.rateCents })
+    .from(timeEntries)
+    .innerJoin(clientProjects, eq(timeEntries.clientProjectId, clientProjects.id))
+    .innerJoin(clients, eq(clientProjects.clientId, clients.id))
+    .where(and(ownedBy(userId), eq(clients.id, clientId), between(timeEntries.date, start, end), isNull(timeEntries.invoiceId)))
+    .orderBy(asc(clientProjects.name));
+  const entries = lock ? await query.for("update", { of: timeEntries }) : await query;
+
+  const lines = new Map<string, { description: string; minutes: number; rateCents: number; amountCents: number }>();
+  for (const e of entries) {
+    const line = lines.get(e.projectId) ?? { description: e.projectName, minutes: 0, rateCents: e.rateCents, amountCents: 0 };
+    line.minutes += e.minutes;
+    lines.set(e.projectId, line);
+  }
+  for (const line of lines.values()) line.amountCents = Math.round((line.minutes * line.rateCents) / 60);
+  return { entryIds: entries.map((e) => e.id), lines: [...lines.values()] };
+}
+
+// What an invoice for this client and period would contain, without creating it.
+export async function previewInvoice(userId: string, clientId: string, start: string, end: string) {
+  if (!isId(clientId) || !isDay(start) || !isDay(end)) return [];
+  return (await unbilledLines(db, userId, clientId, start, end)).lines;
+}
+
+// Creates the invoice from the client's unbilled time in the period and marks that time as billed.
+// The number comes from Settings' "next invoice number", which then goes up by one.
+export async function createInvoice(
+  userId: string,
+  input: z.input<typeof newInvoiceInput>,
+): Promise<{ id: string } | { error: "client-not-found" | "no-time" | "number-taken"; number?: number }> {
+  const data = newInvoiceInput.parse(input);
+  return db.transaction(async (tx) => {
+    const [client] = await tx.select().from(clients).where(and(ownedBy(userId), eq(clients.id, data.clientId)));
+    if (!client) return { error: "client-not-found" as const };
+
+    const { entryIds, lines } = await unbilledLines(tx, userId, client.id, data.periodStart, data.periodEnd, true);
+    if (lines.length === 0) return { error: "no-time" as const };
+
+    // Lock this user's settings row (creating it with defaults if needed) so two invoices created at once
+    // queue up here and get different numbers.
+    await tx.insert(billingSettings).values({ userId }).onConflictDoNothing();
+    const [settings] = await tx.select().from(billingSettings).where(eq(billingSettings.userId, userId)).for("update");
+    const number = settings.nextInvoiceNumber;
+    // Settings let you set the next number by hand, so it could point at one you've already used.
+    const [taken] = await tx.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.ownerId, userId), eq(invoices.number, number)));
+    if (taken) return { error: "number-taken" as const, number };
+    await tx.update(billingSettings).set({ nextInvoiceNumber: number + 1 }).where(eq(billingSettings.userId, userId));
+
+    const [invoice] = await tx
+      .insert(invoices)
+      .values({
+        ownerId: userId,
+        clientId: client.id,
+        number,
+        issueDate: data.issueDate,
+        dueDate: addDays(data.issueDate, settings.termsDays),
+        periodStart: data.periodStart,
+        periodEnd: data.periodEnd,
+        businessName: settings.businessName,
+        businessAddress: settings.businessAddress,
+        clientName: client.name,
+        clientContactName: client.contactName,
+        clientEmail: client.email,
+        clientAddress: client.address,
+        notes: data.notes,
+        totalCents: lines.reduce((sum, l) => sum + l.amountCents, 0),
+      })
+      .returning({ id: invoices.id });
+    await tx.insert(invoiceLines).values(lines.map((l) => ({ ...l, invoiceId: invoice.id })));
+    await tx.update(timeEntries).set({ invoiceId: invoice.id }).where(inArray(timeEntries.id, entryIds));
+    return { id: invoice.id };
+  });
+}
+
+// The invoice and its lines, or null if this user has no such invoice.
+export async function getInvoice(userId: string, id: string) {
+  if (!isId(id)) return null;
+  const [invoice] = await db.select().from(invoices).where(and(eq(invoices.ownerId, userId), eq(invoices.id, id)));
+  if (!invoice) return null;
+  const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, id)).orderBy(asc(invoiceLines.description));
+  return { ...invoice, lines };
 }
