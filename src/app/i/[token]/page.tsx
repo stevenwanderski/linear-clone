@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { InvoiceDocument } from "@/components/invoice-document";
 import { PrintButton } from "@/components/print-button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getPublicInvoice } from "@/lib/billing";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
+import { getPublicInvoice, markInvoiceViewed } from "@/lib/billing";
 
 // The URL is the secret: keep it out of search engines and out of Referer headers.
 export const metadata: Metadata = { title: "Invoice", robots: { index: false, follow: false }, referrer: "no-referrer" };
@@ -12,6 +14,9 @@ export const metadata: Metadata = { title: "Invoice", robots: { index: false, fo
 async function PublicInvoice({ params }: Pick<PageProps<"/i/[token]">, "params">) {
   const invoice = await getPublicInvoice((await params).token);
   if (!invoice) notFound();
+  // The first visit from anyone but you (e.g. your own Preview) marks it viewed.
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (session?.user.id !== invoice.ownerId) await markInvoiceViewed(invoice.id);
   return (
     <>
       <div className="mb-4 flex justify-end print:hidden">

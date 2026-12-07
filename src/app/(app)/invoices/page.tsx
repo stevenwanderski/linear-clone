@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth";
 import { listInvoices } from "@/lib/billing";
 import { formatInvoiceNumber } from "@/lib/time";
-import { StatusBadge } from "./invoice-status";
+import { StatusBadge, ViewedLabel } from "./invoice-status";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format;
 const shortDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format;
@@ -50,7 +50,10 @@ async function InvoiceTable() {
               <td className="px-4 py-2.5 text-muted-foreground">{day(i.issueDate)}</td>
               <td className="px-4 py-2.5 text-muted-foreground">{day(i.dueDate)}</td>
               <td className="px-4 py-2.5">
-                <StatusBadge status={i.status} />
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={i.status} />
+                  <ViewedLabel status={i.status} viewedAt={i.viewedAt} />
+                </div>
               </td>
               <td className="px-4 py-2.5 text-right tabular-nums">{money(i.totalCents / 100)}</td>
             </tr>

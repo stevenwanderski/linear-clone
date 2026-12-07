@@ -1,6 +1,6 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { useOptimistic, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
 import { setInvoiceStatusAction } from "@/actions/billing";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -52,4 +52,21 @@ export function StatusSelect({ invoiceId, status }: { invoiceId: string; status:
       </SelectContent>
     </Select>
   );
+}
+
+const noSubscribe = () => () => {};
+const viewedTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format;
+
+// "Viewed Dec 7, 2026, 3:42 PM" once the client opened the link; "Not viewed" while a sent invoice waits.
+// The time is formatted in the browser, so it's in your time zone (the server only knows UTC).
+export function ViewedLabel({ status, viewedAt }: { status: InvoiceStatus; viewedAt: Date | null }) {
+  const browser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  if (viewedAt)
+    return (
+      <span className="text-xs text-muted-foreground" title="When the client first opened the invoice link">
+        Viewed{browser && ` ${viewedTime(viewedAt)}`}
+      </span>
+    );
+  if (status === "sent") return <span className="text-xs text-muted-foreground">Not viewed</span>;
+  return null;
 }

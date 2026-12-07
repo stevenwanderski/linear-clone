@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { SendIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { LinkIcon, SendIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 import { deleteInvoiceAction, sendInvoiceAction } from "@/actions/billing";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,23 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { invoiceEmailHtml, type InvoiceEmailInput } from "@/lib/invoice-email";
+
+// Copies the invoice's public link, to share it some other way than the Send email.
+export function CopyLinkButton({ url }: { url: string }) {
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link copied");
+    } catch {
+      toast.error("Couldn't copy the link");
+    }
+  }
+  return (
+    <Button variant="outline" size="sm" onClick={copy}>
+      <LinkIcon /> Copy link
+    </Button>
+  );
+}
 
 export function DeleteInvoiceDialog({ id, number }: { id: string; number: string }) {
   const [open, setOpen] = useState(false);

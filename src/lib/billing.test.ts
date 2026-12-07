@@ -257,6 +257,17 @@ describe("invoices", () => {
     await billing.setInvoiceStatus(alice, listed.id, "draft"); // later tests expect a draft
   });
 
+  test("viewing keeps the first time only", async () => {
+    const [listed] = await billing.listInvoices(alice);
+    expect(listed.viewedAt).toBeNull();
+    await billing.markInvoiceViewed(listed.id);
+    const first = (await billing.getInvoice(alice, listed.id))!.viewedAt;
+    expect(first).toBeInstanceOf(Date);
+    await new Promise((r) => setTimeout(r, 5));
+    await billing.markInvoiceViewed(listed.id);
+    expect((await billing.getInvoice(alice, listed.id))!.viewedAt).toEqual(first);
+  });
+
   test("a client with invoices can't be deleted", async () => {
     expect(await billing.deleteClient(alice, client.id)).toBe("has-invoices");
   });

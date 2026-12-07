@@ -275,6 +275,8 @@ export const invoices = pgTable(
     clientAddress: text("client_address").notNull(),
     notes: text("notes").notNull(),
     totalCents: integer("total_cents").notNull(),
+    // When the client first opened the invoice's public link. Null = not viewed yet.
+    viewedAt: timestamp("viewed_at", { withTimezone: true }),
     // The secret in the invoice's public link (/i/<token>), which the client opens without signing in.
     // 64 hex characters from two random UUIDs (244 random bits): unguessable. The database fills it in.
     publicToken: text("public_token")

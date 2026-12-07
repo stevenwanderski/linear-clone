@@ -316,6 +316,7 @@ export async function listInvoices(userId: string) {
       issueDate: invoices.issueDate,
       dueDate: invoices.dueDate,
       status: invoices.status,
+      viewedAt: invoices.viewedAt,
       totalCents: invoices.totalCents,
     })
     .from(invoices)
@@ -360,4 +361,9 @@ export async function markInvoiceSent(userId: string, id: string) {
     .update(invoices)
     .set({ status: "sent" })
     .where(and(eq(invoices.ownerId, userId), eq(invoices.id, id), eq(invoices.status, "draft")));
+}
+
+// The client opened the public link. Only the first view is kept.
+export async function markInvoiceViewed(id: string) {
+  await db.update(invoices).set({ viewedAt: new Date() }).where(and(eq(invoices.id, id), isNull(invoices.viewedAt)));
 }

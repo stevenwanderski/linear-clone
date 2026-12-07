@@ -7,11 +7,11 @@ import { requireUser } from "@/lib/auth";
 import { getInvoice } from "@/lib/billing";
 import { formatInvoiceNumber } from "@/lib/time";
 import { InvoiceDocument } from "@/components/invoice-document";
-import { StatusSelect } from "../invoice-status";
+import { StatusSelect, ViewedLabel } from "../invoice-status";
 import { PrintButton } from "@/components/print-button";
 import { siteUrl } from "@/lib/brand";
 import { fromAddress } from "@/lib/email";
-import { DeleteInvoiceDialog, SendInvoiceDialog } from "./invoice-actions";
+import { CopyLinkButton, DeleteInvoiceDialog, SendInvoiceDialog } from "./invoice-actions";
 
 async function Invoice({ params }: Pick<PageProps<"/invoices/[id]">, "params">) {
   const user = await requireUser();
@@ -19,6 +19,7 @@ async function Invoice({ params }: Pick<PageProps<"/invoices/[id]">, "params">) 
   if (!invoice) notFound();
   const number = formatInvoiceNumber(invoice.number);
   const from = invoice.businessName || user.name;
+  const publicUrl = `${siteUrl}/i/${invoice.publicToken}`;
 
   return (
     <>
@@ -34,7 +35,9 @@ async function Invoice({ params }: Pick<PageProps<"/invoices/[id]">, "params">) 
             </>
           }
         >
+          <ViewedLabel status={invoice.status} viewedAt={invoice.viewedAt} />
           <StatusSelect invoiceId={invoice.id} status={invoice.status} />
+          <CopyLinkButton url={publicUrl} />
           <PrintButton />
           <SendInvoiceDialog
             id={invoice.id}
@@ -43,7 +46,7 @@ async function Invoice({ params }: Pick<PageProps<"/invoices/[id]">, "params">) 
             replyTo={user.email}
             defaultSubject={`Invoice ${number} from ${from}`}
             defaultMessage={`Hi ${invoice.clientContactName.split(" ")[0] || "there"},\n\nHere's invoice ${number}. You can view, print or save it with the button below.\n\nThanks,\n${from}`}
-            email={{ fromName: from, number: invoice.number, totalCents: invoice.totalCents, dueDate: invoice.dueDate, url: `${siteUrl}/i/${invoice.publicToken}` }}
+            email={{ fromName: from, number: invoice.number, totalCents: invoice.totalCents, dueDate: invoice.dueDate, url: publicUrl }}
           />
           <DeleteInvoiceDialog id={invoice.id} number={number} />
         </PageHeader>
