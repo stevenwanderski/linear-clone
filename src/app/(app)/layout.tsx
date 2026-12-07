@@ -50,6 +50,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <NavLink href="/time">Time</NavLink>
         <NavLink href="/invoices">Invoices</NavLink>
         <NavLink href="/clients">Clients</NavLink>
+        <NavLink href="/projects">Projects</NavLink>
         <div className="mt-auto pt-3">
           <Suspense fallback={<Skeleton className="mx-2 h-8 w-32" />}>
             <Account />

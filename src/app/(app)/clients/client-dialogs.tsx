@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 type ClientProject = { id: string; name: string; rateCents: number };
@@ -151,17 +152,35 @@ export function ClientDialog({ client }: { client?: ClientFields & { id: string;
   );
 }
 
+type ClientOption = { id: string; name: string; rateCents: number | null };
+
 // Adds a project to a client (its rate starts at the client's rate), or edits/deletes one when given `project`.
-export function ProjectDialog({ clientId, clientRateCents, project }: { clientId: string; clientRateCents?: number | null; project?: ClientProject }) {
+// Pass `clients` instead of `clientId` to pick the client in the dialog (the Projects page).
+export function ProjectDialog({
+  clientId,
+  clientRateCents,
+  clients,
+  project,
+}: {
+  clientId?: string;
+  clientRateCents?: number | null;
+  clients?: ClientOption[];
+  project?: ClientProject;
+}) {
   const [open, setOpen] = useState(false);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const picked = clients?.find((c) => c.id === pickedId);
+  const targetClientId = clientId ?? picked?.id;
+  const defaultRate = picked ? picked.rateCents : clientRateCents;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pending, startTransition] = useTransition();
 
   function save(formData: FormData) {
     const fields = { name: String(formData.get("name")), rate: String(formData.get("rate")) };
+    if (!project && !targetClientId) return void toast.error("Pick a client");
     startTransition(async () => {
       const ok = await run(() =>
-        project ? updateClientProjectAction(project.id, fields) : createClientProjectAction(clientId, fields),
+        project ? updateClientProjectAction(project.id, fields) : createClientProjectAction(targetClientId!, fields),
       );
       if (ok) setOpen(false);
     });
@@ -177,7 +196,10 @@ export function ProjectDialog({ clientId, clientRateCents, project }: { clientId
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setConfirmingDelete(false);
+        if (!next) {
+          setConfirmingDelete(false);
+          setPickedId(null);
+        }
       }}
     >
       {project ? (
@@ -211,6 +233,23 @@ export function ProjectDialog({ clientId, clientRateCents, project }: { clientId
               }}
               className="grid gap-4"
             >
+              {clients && !project && (
+                <div className="grid gap-2">
+                  <Label>Client</Label>
+                  <Select name="clientId" required items={clients.map((c) => ({ value: c.id, label: c.name }))} value={pickedId} onValueChange={setPickedId}>
+                    <SelectTrigger aria-label="Client" className="w-full">
+                      <SelectValue placeholder="Pick a client" />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      {clients.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               <div className="grid gap-2">
                 <Label htmlFor="client-project-name">Name</Label>
                 <Input id="client-project-name" name="name" defaultValue={project?.name} placeholder="Website redesign" required maxLength={100} autoFocus autoComplete="off" data-1p-ignore />
@@ -218,13 +257,14 @@ export function ProjectDialog({ clientId, clientRateCents, project }: { clientId
               <div className="grid gap-2">
                 <Label htmlFor="client-project-rate">Hourly rate ($)</Label>
                 <Input
+                  key={pickedId} // picking a client resets the rate to that client's rate
                   id="client-project-rate"
                   name="rate"
                   type="number"
                   min="0"
                   step="0.01"
                   inputMode="decimal"
-                  defaultValue={dollars(project ? project.rateCents : clientRateCents)}
+                  defaultValue={dollars(project ? project.rateCents : defaultRate)}
                   placeholder="150.00"
                   required
                 />
