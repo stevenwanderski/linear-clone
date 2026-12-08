@@ -1,18 +1,32 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { LinkIcon, SendIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { EllipsisIcon, LinkIcon, PrinterIcon, SendIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
-import { deleteInvoiceAction, sendInvoiceAction } from "@/actions/billing";
+import { deleteInvoiceAction, sendInvoiceAction, setInvoiceStatusAction } from "@/actions/billing";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { invoiceEmailHtml, type InvoiceEmailInput } from "@/lib/invoice-email";
+import type { InvoiceStatus } from "../invoice-status";
 
-// Copies the invoice's public link, to share it some other way than the Send email.
-export function CopyLinkButton({ url }: { url: string }) {
+// The invoice's less frequent actions: copy the public link, print, fix the status, delete.
+export function InvoiceMenu({ id, number, url, status }: { id: string; number: string; url: string; status: InvoiceStatus }) {
+  const [deleting, setDeleting] = useState(false);
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
@@ -21,15 +35,54 @@ export function CopyLinkButton({ url }: { url: string }) {
       toast.error("Couldn't copy the link");
     }
   }
+
+  // Draft and sent can be set from here (mostly to undo a mistake). Paid goes through Mark as paid, which asks for the date.
+  async function setStatus(next: InvoiceStatus) {
+    if (next === status) return;
+    try {
+      const { error } = await setInvoiceStatusAction(id, next);
+      if (error) toast.error(error);
+    } catch {
+      toast.error("Couldn't change the status. Try again.");
+    }
+  }
+
   return (
-    <Button variant="outline" size="sm" onClick={copy}>
-      <LinkIcon /> Copy link
-    </Button>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="More actions" />}>
+          <EllipsisIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuItem onClick={copy}>
+            <LinkIcon /> Copy link
+          </DropdownMenuItem>
+          {/* Print styles hide everything but the invoice; "Save as PDF" in the dialog makes the PDF. */}
+          <DropdownMenuItem onClick={() => window.print()}>
+            <PrinterIcon /> Print / Save as PDF
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Status</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={status} onValueChange={(v) => setStatus(v as InvoiceStatus)}>
+              <DropdownMenuRadioItem value="draft">Draft</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="sent">Sent</DropdownMenuRadioItem>
+              {status === "paid" && <DropdownMenuRadioItem value="paid">Paid</DropdownMenuRadioItem>}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
+            <Trash2Icon /> Delete invoice
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DeleteInvoiceDialog id={id} number={number} open={deleting} onOpenChange={setDeleting} />
+    </>
   );
 }
 
-export function DeleteInvoiceDialog({ id, number }: { id: string; number: string }) {
-  const [open, setOpen] = useState(false);
+// Opened from the menu, so it has no trigger of its own.
+function DeleteInvoiceDialog({ id, number, open, onOpenChange }: { id: string; number: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [pending, startTransition] = useTransition();
 
   // On success the action redirects to the list. No try/catch: Next.js signals that redirect by throwing.
@@ -41,10 +94,7 @@ export function DeleteInvoiceDialog({ id, number }: { id: string; number: string
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Delete invoice" />}>
-        <Trash2Icon />
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Delete invoice {number}?</DialogTitle>
@@ -58,7 +108,7 @@ export function DeleteInvoiceDialog({ id, number }: { id: string; number: string
           </p>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
             Cancel
           </Button>
           <Button variant="destructive" onClick={remove} disabled={pending}>
@@ -78,11 +128,12 @@ type SendProps = {
   defaultSubject: string;
   defaultMessage: string;
   email: Omit<InvoiceEmailInput, "message">;
+  primary: boolean; // the page's main button while the invoice is a draft
 };
 
 // Emails the client a link to the invoice. Shows the whole email as they'll get it, updating as you type.
 // Sending marks a draft as sent.
-export function SendInvoiceDialog({ id, from, to, replyTo, defaultSubject, defaultMessage, email }: SendProps) {
+export function SendInvoiceDialog({ id, from, to, replyTo, defaultSubject, defaultMessage, email, primary }: SendProps) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [subject, setSubject] = useState(defaultSubject);
@@ -104,8 +155,8 @@ export function SendInvoiceDialog({ id, from, to, replyTo, defaultSubject, defau
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="sm" />}>
-        <SendIcon /> Send to client
+      <DialogTrigger render={<Button variant={primary ? "default" : "outline"} size="sm" />}>
+        <SendIcon /> {primary ? "Send to client" : "Resend"}
       </DialogTrigger>
       <DialogContent className="sm:max-w-5xl">
         <DialogHeader>

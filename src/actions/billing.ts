@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { requireUser } from "@/lib/auth";
-import { formatInvoiceNumber } from "@/lib/time";
+import { formatInvoiceNumber, isDay } from "@/lib/time";
 import { siteUrl } from "@/lib/brand";
 import { sendEmail } from "@/lib/email";
 import { invoiceEmailHtml, invoiceEmailText } from "@/lib/invoice-email";
@@ -154,11 +154,12 @@ export async function createInvoiceAction(fields: {
   return { error: "Client not found" };
 }
 
-export async function setInvoiceStatusAction(id: string, status: string): Result {
+export async function setInvoiceStatusAction(id: string, status: string, paidDate?: string): Result {
   const user = await requireUser();
   const input = invoiceStatusInput.safeParse(status);
   if (!input.success) return { error: "Unknown status" };
-  if (!(await setInvoiceStatus(user.id, id, input.data))) return { error: "Invoice not found" };
+  if (input.data === "paid" && !(paidDate && isDay(paidDate))) return { error: "Pick the date you were paid" };
+  if (!(await setInvoiceStatus(user.id, id, input.data, paidDate))) return { error: "Invoice not found" };
   refresh();
   return {};
 }

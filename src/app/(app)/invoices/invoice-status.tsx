@@ -1,9 +1,13 @@
 "use client";
 
-import { useOptimistic, useSyncExternalStore, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
+import { CircleCheckIcon } from "lucide-react";
 import { toast } from "sonner";
 import { setInvoiceStatusAction } from "@/actions/billing";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 export type InvoiceStatus = "draft" | "sent" | "paid";
@@ -14,44 +18,69 @@ const colors: Record<InvoiceStatus, string> = {
   sent: "bg-blue-500/15 text-blue-700 dark:text-blue-300",
   paid: "bg-green-500/15 text-green-700 dark:text-green-300",
 };
-const items = (Object.keys(labels) as InvoiceStatus[]).map((value) => ({ value, label: labels[value] }));
 
 export function StatusBadge({ status }: { status: InvoiceStatus }) {
   return <span className={cn("inline-flex rounded-md px-1.5 py-0.5 text-xs font-medium", colors[status])}>{labels[status]}</span>;
 }
 
-// Draft, sent or paid, set by hand. Shows the new status at once; the save happens behind it.
-export function StatusSelect({ invoiceId, status }: { invoiceId: string; status: InvoiceStatus }) {
-  const [shown, setShown] = useOptimistic(status);
-  const [, startTransition] = useTransition();
+// Marks the invoice paid on the day you pick (today by default, in your time zone).
+// `primary` makes it the page's main button: once an invoice is sent, getting paid is the next step.
+export function MarkPaidDialog({ invoiceId, primary }: { invoiceId: string; primary: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState("");
+  const [pending, startTransition] = useTransition();
 
-  function change(next: InvoiceStatus | null) {
-    if (!next || next === shown) return;
+  function save() {
     startTransition(async () => {
-      setShown(next);
       try {
-        const { error } = await setInvoiceStatusAction(invoiceId, next);
-        if (error) toast.error(error);
+        const { error } = await setInvoiceStatusAction(invoiceId, "paid", date);
+        if (error) return void toast.error(error);
+        setOpen(false);
       } catch {
-        toast.error("Couldn't change the status. Try again.");
+        toast.error("Couldn't mark it paid. Try again.");
       }
     });
   }
 
   return (
-    <Select items={items} value={shown} onValueChange={change}>
-      <SelectTrigger aria-label="Status" size="sm" className="w-28">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((i) => (
-          <SelectItem key={i.value} value={i.value}>
-            <StatusBadge status={i.value} />
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setDate(new Date().toLocaleDateString("en-CA")); // the browser's today, YYYY-MM-DD
+      }}
+    >
+      <DialogTrigger render={<Button variant={primary ? "default" : "outline"} size="sm" />}>
+        <CircleCheckIcon /> Mark as paid
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Mark as paid</DialogTitle>
+          <DialogDescription>The invoice&apos;s status becomes Paid, with the date you got the money.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          <Label htmlFor="paid-date">Paid on</Label>
+          <Input id="paid-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={pending || !date}>
+            {pending ? "Saving…" : "Mark as paid"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
+}
+
+const paidDay = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format;
+
+// "Paid Dec 5, 2026". A plain date, so it's formatted as UTC to keep the day from shifting.
+export function PaidLabel({ paidDate }: { paidDate: string | null }) {
+  if (!paidDate) return null;
+  return <span className="text-xs text-muted-foreground">Paid {paidDay(new Date(`${paidDate}T00:00:00Z`))}</span>;
 }
 
 const noSubscribe = () => () => {};

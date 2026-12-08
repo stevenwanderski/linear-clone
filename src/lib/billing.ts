@@ -319,6 +319,7 @@ export async function listInvoices(userId: string, filter?: { start: string; end
       dueDate: invoices.dueDate,
       status: invoices.status,
       viewedAt: invoices.viewedAt,
+      paidDate: invoices.paidDate,
       totalCents: invoices.totalCents,
     })
     .from(invoices)
@@ -334,12 +335,15 @@ export async function listInvoices(userId: string, filter?: { start: string; end
 
 export const invoiceStatusInput = z.enum(invoiceStatus.enumValues);
 
-// Draft, sent or paid: you set it by hand. Returns false if this user has no such invoice.
-export async function setInvoiceStatus(userId: string, id: string, status: z.input<typeof invoiceStatusInput>) {
+// Draft, sent or paid: you set it by hand. Paid needs the day you were paid; any other status clears it.
+// Returns false if this user has no such invoice.
+export async function setInvoiceStatus(userId: string, id: string, status: z.input<typeof invoiceStatusInput>, paidDate?: string) {
   if (!isId(id)) return false;
+  const next = invoiceStatusInput.parse(status);
+  if (next === "paid" && !(paidDate && isDay(paidDate))) throw new Error("A paid invoice needs a valid paid date");
   const updated = await db
     .update(invoices)
-    .set({ status: invoiceStatusInput.parse(status) })
+    .set({ status: next, paidDate: next === "paid" ? paidDate : null })
     .where(and(eq(invoices.ownerId, userId), eq(invoices.id, id)))
     .returning({ id: invoices.id });
   return updated.length > 0;

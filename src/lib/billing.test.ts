@@ -259,10 +259,11 @@ describe("invoices", () => {
     expect((await billing.getInvoice(alice, listed.id))!.status).toBe("draft");
     await billing.markInvoiceSent(alice, listed.id);
     expect((await billing.getInvoice(alice, listed.id))!.status).toBe("sent");
-    await billing.setInvoiceStatus(alice, listed.id, "paid");
+    await billing.setInvoiceStatus(alice, listed.id, "paid", "2026-12-05");
     await billing.markInvoiceSent(alice, listed.id);
-    expect((await billing.getInvoice(alice, listed.id))!.status).toBe("paid");
+    expect(await billing.getInvoice(alice, listed.id)).toMatchObject({ status: "paid", paidDate: "2026-12-05" });
     await billing.setInvoiceStatus(alice, listed.id, "draft"); // later tests expect a draft
+    expect((await billing.getInvoice(alice, listed.id))!.paidDate).toBeNull(); // un-paying clears the date
   });
 
   test("viewing keeps the first time only", async () => {
@@ -285,7 +286,8 @@ describe("invoices", () => {
     expect(invoice).toMatchObject({ number: 200, clientName: "Billed Co", status: "draft", totalCents: 42500 });
     expect(await billing.listInvoices(bob)).toEqual([]);
 
-    expect(await billing.setInvoiceStatus(bob, invoice.id, "paid")).toBe(false);
+    expect(await billing.setInvoiceStatus(bob, invoice.id, "paid", "2026-12-05")).toBe(false);
+    await expect(billing.setInvoiceStatus(alice, invoice.id, "paid")).rejects.toThrow(); // paid needs a date
     expect(await billing.deleteInvoice(bob, invoice.id)).toBe(false);
     expect(await billing.setInvoiceStatus(alice, invoice.id, "sent")).toBe(true);
     expect((await billing.getInvoice(alice, invoice.id))!.status).toBe("sent");

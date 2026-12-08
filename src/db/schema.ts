@@ -276,6 +276,7 @@ export const invoices = pgTable(
     clientAddress: text("client_address").notNull(),
     notes: text("notes").notNull(),
     totalCents: integer("total_cents").notNull(),
+    paidDate: date("paid_date", { mode: "string" }), // the day you were paid; set only while status is "paid"
     // When the client first opened the invoice's public link. Null = not viewed yet.
     viewedAt: timestamp("viewed_at", { withTimezone: true }),
     // The secret in the invoice's public link (/i/<token>), which the client opens without signing in.
