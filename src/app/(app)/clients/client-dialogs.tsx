@@ -207,7 +207,7 @@ export function ProjectDialog({
           <PencilIcon />
         </DialogTrigger>
       ) : (
-        <DialogTrigger render={<Button variant="outline" size="sm" />}>
+        <DialogTrigger render={<Button size="sm" />}>
           <PlusIcon /> New project
         </DialogTrigger>
       )}
