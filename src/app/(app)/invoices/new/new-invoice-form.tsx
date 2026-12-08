@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { addDays, formatDuration, formatInvoiceNumber } from "@/lib/time";
 
+type Fee = { description: string; amount: string }; // amount in dollars, as typed
 type Line = { description: string; minutes: number; rateCents: number; amountCents: number };
 type Props = { clients: { value: string; label: string }[]; nextNumber: number; defaultNotes: string };
 
@@ -46,6 +47,8 @@ function Form({ clients, nextNumber, defaultNotes, today }: Props & { today: str
   const [issueDate, setIssueDate] = useState(today);
   const [notes, setNotes] = useState(defaultNotes);
   const [lines, setLines] = useState<Line[] | null>(null); // null = not loaded yet
+  const [fees, setFees] = useState<Fee[]>([]);
+  const setFee = (i: number, change: Partial<Fee>) => setFees(fees.map((f, j) => (j === i ? { ...f, ...change } : f)));
   const [pending, startTransition] = useTransition();
 
   // Refreshes the preview whenever the client or period changes. `stale` drops answers that arrive out of order.
@@ -61,13 +64,14 @@ function Form({ clients, nextNumber, defaultNotes, today }: Props & { today: str
     };
   }, [clientId, periodStart, periodEnd]);
 
-  const total = lines?.reduce((sum, l) => sum + l.amountCents, 0) ?? 0;
+  const total =
+    (lines?.reduce((sum, l) => sum + l.amountCents, 0) ?? 0) + fees.reduce((sum, f) => sum + (Math.round(Number(f.amount) * 100) || 0), 0);
 
   function create() {
     if (!clientId) return void toast.error("Pick a client");
     startTransition(async () => {
       try {
-        const { id, error } = await createInvoiceAction({ clientId, periodStart, periodEnd, issueDate, notes });
+        const { id, error } = await createInvoiceAction({ clientId, periodStart, periodEnd, issueDate, notes, fees });
         if (error) return void toast.error(error);
         router.push(`/invoices/${id}`);
       } catch {
@@ -172,6 +176,21 @@ function Form({ clients, nextNumber, defaultNotes, today }: Props & { today: str
                   </tr>
                 ))
               )}
+              {fees.map((f, i) => (
+                <tr key={`fee-${i}`}>
+                  <td className="px-4 py-1.5">
+                    <Input aria-label="Flat fee description" value={f.description} onChange={(e) => setFee(i, { description: e.target.value })} maxLength={200} placeholder="Flat fee description" />
+                  </td>
+                  <td colSpan={2} className="px-4 py-1.5 text-right">
+                    <Button type="button" size="xs" variant="ghost" onClick={() => setFees(fees.filter((_, j) => j !== i))}>
+                      Remove
+                    </Button>
+                  </td>
+                  <td className="px-4 py-1.5">
+                    <Input aria-label="Flat fee amount" type="number" min="0" step="0.01" inputMode="decimal" value={f.amount} onChange={(e) => setFee(i, { amount: e.target.value })} placeholder="0.00" className="ml-auto w-28 text-right" />
+                  </td>
+                </tr>
+              ))}
             </tbody>
             <tfoot className="border-t bg-muted/50 font-medium">
               <tr>
@@ -185,8 +204,11 @@ function Form({ clients, nextNumber, defaultNotes, today }: Props & { today: str
         </div>
       </div>
 
-      <div className="flex justify-end">
-        <Button onClick={create} disabled={pending || !lines?.length}>
+      <div className="flex justify-between">
+        <Button type="button" variant="outline" onClick={() => setFees([...fees, { description: "", amount: "" }])} disabled={!clientId}>
+          Add flat fee
+        </Button>
+        <Button onClick={create} disabled={pending || lines === null || lines.length + fees.length === 0}>
           {pending ? "Creating…" : "Create invoice"}
         </Button>
       </div>

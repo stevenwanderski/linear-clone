@@ -142,13 +142,15 @@ export async function createInvoiceAction(fields: {
   periodEnd: string;
   issueDate: string;
   notes: string;
+  fees: { description: string; amount: string }[];
 }): Promise<{ id?: string; error?: string }> {
   const user = await requireUser();
-  const input = newInvoiceInput.safeParse(fields);
+  const fees = fields.fees.map((f) => ({ description: f.description, amountCents: toCents(f.amount) }));
+  const input = newInvoiceInput.safeParse({ ...fields, fees });
   if (!input.success) return { error: input.error.issues[0].message };
   const result = await createInvoice(user.id, input.data);
   if ("id" in result) return { id: result.id };
-  if (result.error === "no-time") return { error: "No unbilled time for this client in that period" };
+  if (result.error === "no-time") return { error: "No unbilled time for this client in that period. Add a flat fee or pick another period." };
   if (result.error === "number-taken")
     return { error: `Invoice ${formatInvoiceNumber(result.number!)} already exists. Change the next invoice number in Settings.` };
   return { error: "Client not found" };

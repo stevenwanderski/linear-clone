@@ -290,14 +290,15 @@ export const invoices = pgTable(
   (table) => [unique("invoices_owner_number_unique").on(table.ownerId, table.number)],
 );
 
-// One line per client project: its hours on this invoice times its rate at the time.
+// One line per client project (its hours on this invoice times its rate at the time),
+// or a flat fee: no minutes or rate, just an amount.
 export const invoiceLines = pgTable("invoice_lines", {
   id: uuid("id").primaryKey().defaultRandom(),
   invoiceId: uuid("invoice_id")
     .notNull()
     .references(() => invoices.id, { onDelete: "cascade" }),
   description: text("description").notNull(), // the project's name
-  minutes: integer("minutes").notNull(),
-  rateCents: integer("rate_cents").notNull(),
+  minutes: integer("minutes"), // null on a flat fee
+  rateCents: integer("rate_cents"), // null on a flat fee
   amountCents: integer("amount_cents").notNull(),
 });

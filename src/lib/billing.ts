@@ -215,6 +215,15 @@ export const newInvoiceInput = z
     periodEnd: z.string().refine(isDay, "Invalid end date"),
     issueDate: z.string().refine(isDay, "Invalid issue date"), // from the browser, so it's the user's own "today"
     notes: z.string().trim().max(2000),
+    fees: z
+      .array(
+        z.object({
+          description: z.string().trim().min(1, "Each flat fee needs a description").max(200),
+          amountCents: z.number({ error: "Each flat fee needs an amount" }).int().min(0, "A flat fee can't be negative"),
+        }),
+      )
+      .max(50)
+      .default([]),
   })
   .refine((i) => i.periodStart <= i.periodEnd, "The period's start must be on or before its end");
 
@@ -248,7 +257,7 @@ export async function previewInvoice(userId: string, clientId: string, start: st
   return (await unbilledLines(db, userId, clientId, start, end)).lines;
 }
 
-// Creates the invoice from the client's unbilled time in the period and marks that time as billed.
+// Creates the invoice from the client's unbilled time in the period plus any flat fees, and marks that time as billed.
 // The number comes from Settings' "next invoice number", which then goes up by one.
 export async function createInvoice(
   userId: string,
@@ -259,7 +268,8 @@ export async function createInvoice(
     const [client] = await tx.select().from(clients).where(and(ownedBy(userId), eq(clients.id, data.clientId)));
     if (!client) return { error: "client-not-found" as const };
 
-    const { entryIds, lines } = await unbilledLines(tx, userId, client.id, data.periodStart, data.periodEnd, true);
+    const unbilled = await unbilledLines(tx, userId, client.id, data.periodStart, data.periodEnd, true);
+    const lines = [...unbilled.lines, ...data.fees.map((f) => ({ ...f, minutes: null, rateCents: null }))];
     if (lines.length === 0) return { error: "no-time" as const };
 
     // Lock this user's settings row (creating it with defaults if needed) so two invoices created at once
@@ -293,7 +303,7 @@ export async function createInvoice(
       })
       .returning({ id: invoices.id });
     await tx.insert(invoiceLines).values(lines.map((l) => ({ ...l, invoiceId: invoice.id })));
-    await tx.update(timeEntries).set({ invoiceId: invoice.id }).where(inArray(timeEntries.id, entryIds));
+    if (unbilled.entryIds.length) await tx.update(timeEntries).set({ invoiceId: invoice.id }).where(inArray(timeEntries.id, unbilled.entryIds));
     return { id: invoice.id };
   });
 }
@@ -314,6 +324,7 @@ export async function listInvoices(userId: string, filter?: { start: string; end
     .select({
       id: invoices.id,
       number: invoices.number,
+      clientId: invoices.clientId,
       clientName: invoices.clientName,
       issueDate: invoices.issueDate,
       dueDate: invoices.dueDate,

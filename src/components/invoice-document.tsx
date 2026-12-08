@@ -56,8 +56,8 @@ export function InvoiceDocument({ invoice }: { invoice: Invoice }) {
           {invoice.lines.map((l) => (
             <tr key={l.id}>
               <td className="py-2">{l.description}</td>
-              <td className="py-2 text-right tabular-nums">{formatDuration(l.minutes)}</td>
-              <td className="py-2 text-right tabular-nums">{money(l.rateCents / 100)}</td>
+              <td className="py-2 text-right tabular-nums">{l.minutes == null ? "" : formatDuration(l.minutes)}</td>
+              <td className="py-2 text-right tabular-nums">{l.rateCents == null ? "" : money(l.rateCents / 100)}</td>
               <td className="py-2 text-right tabular-nums">{money(l.amountCents / 100)}</td>
             </tr>
           ))}

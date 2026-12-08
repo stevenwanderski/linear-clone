@@ -317,3 +317,30 @@ describe("invoices", () => {
     await expect(billing.createInvoice(alice, { ...november, clientId: client.id, periodStart: "2026-12-01" })).rejects.toThrow();
   });
 });
+
+test("flat fees go on the invoice alongside time, or on their own", async () => {
+  const c = await billing.createClient(alice, { name: "Fee Co", ...contact });
+  const p = (await billing.createClientProject(alice, c.id, { name: "Hourly", rateCents: 6000 }))!;
+  await billing.saveTimeEntries(alice, [{ clientProjectId: p.id, date: "2026-10-05", minutes: 90 }]);
+  const base = { clientId: c.id, issueDate: "2026-11-01", notes: "" };
+  const created = await billing.createInvoice(alice, {
+    ...base,
+    periodStart: "2026-10-01",
+    periodEnd: "2026-10-31",
+    fees: [{ description: "Q4 maintenance", amountCents: 50000 }],
+  });
+  if (!("id" in created)) throw new Error(created.error);
+  const invoice = (await billing.getInvoice(alice, created.id))!;
+  expect(invoice.totalCents).toBe(59000);
+  expect(invoice.lines).toMatchObject([
+    { description: "Hourly", minutes: 90, rateCents: 6000, amountCents: 9000 },
+    { description: "Q4 maintenance", minutes: null, rateCents: null, amountCents: 50000 },
+  ]);
+
+  // No time in the period: a fee alone still makes an invoice.
+  const feeOnly = { ...base, periodStart: "2026-09-01", periodEnd: "2026-09-30" };
+  expect(await billing.createInvoice(alice, feeOnly)).toEqual({ error: "no-time" });
+  expect(await billing.createInvoice(alice, { ...feeOnly, fees: [{ description: "Setup", amountCents: 1000 }] })).toHaveProperty("id");
+  await expect(billing.createInvoice(alice, { ...feeOnly, fees: [{ description: " ", amountCents: 1000 }] })).rejects.toThrow();
+  await expect(billing.createInvoice(alice, { ...feeOnly, fees: [{ description: "Bad", amountCents: NaN }] })).rejects.toThrow();
+});
