@@ -307,8 +307,9 @@ export async function getInvoice(userId: string, id: string) {
   return { ...invoice, lines };
 }
 
-// Newest number first.
-export async function listInvoices(userId: string) {
+// Newest number first. The report narrows it to invoices issued in a date range, optionally for one client.
+export async function listInvoices(userId: string, filter?: { start: string; end: string; clientId?: string | null }) {
+  if (filter && (!isDay(filter.start) || !isDay(filter.end) || (filter.clientId && !isId(filter.clientId)))) return [];
   return db
     .select({
       id: invoices.id,
@@ -321,7 +322,13 @@ export async function listInvoices(userId: string) {
       totalCents: invoices.totalCents,
     })
     .from(invoices)
-    .where(eq(invoices.ownerId, userId))
+    .where(
+      and(
+        eq(invoices.ownerId, userId),
+        filter && between(invoices.issueDate, filter.start, filter.end),
+        filter?.clientId ? eq(invoices.clientId, filter.clientId) : undefined,
+      ),
+    )
     .orderBy(desc(invoices.number));
 }
 

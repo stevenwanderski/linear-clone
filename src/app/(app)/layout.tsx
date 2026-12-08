@@ -38,7 +38,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <Suspense
           fallback={
             <div className="mt-4 grid gap-2 px-2">
-              <p className="mb-1 text-xs font-medium text-muted-foreground">Tasks</p>
+              <p className="mb-1 text-[11px] font-medium tracking-wider text-muted-foreground/70 uppercase">Tasks</p>
               <Skeleton className="h-4 w-3/4" />
               <Skeleton className="h-4 w-1/2" />
             </div>
@@ -46,11 +46,12 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         >
           <ProjectList />
         </Suspense>
-        <h2 className="mt-4 mb-1 flex h-6 items-center px-2 text-xs font-medium text-muted-foreground">Billing</h2>
+        <h2 className="mt-4 mb-1 flex h-6 items-center px-2 text-[11px] font-medium tracking-wider text-muted-foreground/70 uppercase">Billing</h2>
         <NavLink href="/time">Time</NavLink>
         <NavLink href="/invoices">Invoices</NavLink>
         <NavLink href="/clients">Clients</NavLink>
         <NavLink href="/projects">Projects</NavLink>
+        <NavLink href="/reports">Reports</NavLink>
         <div className="mt-auto pt-3">
           <Suspense fallback={<Skeleton className="mx-2 h-8 w-32" />}>
             <Account />

@@ -16,6 +16,7 @@ import {
   createInvoice,
   deleteInvoice,
   getInvoice,
+  listInvoices,
   markInvoiceSent,
   invoiceStatusInput,
   setInvoiceStatus,
@@ -121,6 +122,12 @@ export async function saveBillingSettingsAction(fields: {
   await saveBillingSettings(user.id, input.data);
   refresh();
   return {};
+}
+
+// Invoices issued in the range (optionally for one client), for the Reports page.
+export async function reportInvoicesAction(start: string, end: string, clientId: string | null) {
+  const user = await requireUser();
+  return listInvoices(user.id, { start, end, clientId });
 }
 
 // What the invoice would contain, for the live preview on the New invoice page.

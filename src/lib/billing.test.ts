@@ -292,6 +292,16 @@ describe("invoices", () => {
     await expect(billing.setInvoiceStatus(alice, invoice.id, "lost" as "paid")).rejects.toThrow();
   });
 
+  test("the report filters by issue date and client", async () => {
+    const report = (start: string, end: string, clientId?: string | null) => billing.listInvoices(alice, { start, end, clientId });
+    expect(await report("2026-12-01", "2026-12-31")).toHaveLength(1);
+    expect(await report("2026-12-01", "2026-12-31", client.id)).toHaveLength(1);
+    expect(await report("2026-12-01", "2026-12-31", acme.id)).toEqual([]);
+    expect(await report("2026-11-01", "2026-11-30")).toEqual([]);
+    expect(await report("not-a-day", "2026-12-31")).toEqual([]);
+    expect(await billing.listInvoices(bob, { start: "2026-01-01", end: "2026-12-31" })).toEqual([]);
+  });
+
   test("deleting an invoice frees its time to be edited and invoiced again", async () => {
     const [invoice] = await billing.listInvoices(alice);
     expect(await billing.deleteInvoice(alice, invoice.id)).toBe(true);
