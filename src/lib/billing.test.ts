@@ -235,6 +235,11 @@ describe("invoices", () => {
     expect((await billing.listWeekEntries(alice, "2026-11-29")).find((e) => e.date === "2026-12-01")).toMatchObject({ invoiced: false });
   });
 
+  test("unbilled time is totaled per client and leaves out billed time", async () => {
+    expect(await billing.listUnbilledTime(alice)).toContainEqual({ clientId: client.id, clientName: "Renamed Co", minutes: 120 });
+    expect(await billing.listUnbilledTime(bob)).toEqual([]);
+  });
+
   test("a next number that's already used is refused, and nothing changes", async () => {
     await billing.saveBillingSettings(alice, { ...settings, nextInvoiceNumber: 200 });
     const december = { periodStart: "2026-12-01", periodEnd: "2026-12-31", issueDate: "2027-01-01", notes: "", clientId: client.id };

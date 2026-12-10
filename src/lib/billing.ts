@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, asc, between, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, between, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { billingSettings, clientProjects, clients, invoiceLines, invoices, invoiceStatus, timeEntries } from "@/db/schema";
 import { addDays, isDay } from "./time";
@@ -153,6 +153,18 @@ export async function listWeekEntries(userId: string, weekStart: string) {
     .innerJoin(clientProjects, eq(timeEntries.clientProjectId, clientProjects.id))
     .innerJoin(clients, eq(clientProjects.clientId, clients.id))
     .where(and(ownedBy(userId), between(timeEntries.date, weekStart, addDays(weekStart, 6))));
+}
+
+// Total time not yet on an invoice, per client (clients with none are left out).
+export async function listUnbilledTime(userId: string) {
+  return db
+    .select({ clientId: clients.id, clientName: clients.name, minutes: sql`sum(${timeEntries.minutes})`.mapWith(Number) })
+    .from(timeEntries)
+    .innerJoin(clientProjects, eq(timeEntries.clientProjectId, clientProjects.id))
+    .innerJoin(clients, eq(clientProjects.clientId, clients.id))
+    .where(and(ownedBy(userId), isNull(timeEntries.invoiceId)))
+    .groupBy(clients.id)
+    .orderBy(asc(clients.name));
 }
 
 // Saves grid cells: a cell with minutes is written (replacing what was there), a 0 cell is deleted.
